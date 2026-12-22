@@ -35,7 +35,7 @@ struct HubSettingsView: View {
             SwiftUI.Section("Dashboard") {
                 Toggle("Show the notch dashboard", isOn: $model.settings.enabled)
                 Toggle("Also open when the pointer rests on the notch", isOn: $model.settings.openOnHover)
-                Text("Click the notch to open the dashboard.").foregroundStyle(.secondary)
+                Text("Double-tap the notch to open the dashboard, and again to close it.").foregroundStyle(.secondary)
                 Text("The teleprompter is separate. While it is on screen, the dashboard steps aside.")
                     .foregroundStyle(.secondary)
             }

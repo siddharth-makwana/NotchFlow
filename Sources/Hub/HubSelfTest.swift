@@ -350,20 +350,59 @@ final class HubSelfTest {
                 await wait(0.04)
             }
         }
-        await click(NSPoint(x: panel.frame.width / 2, y: panel.frame.height / 2), count: 1)
-        check("one tap on the notch opens", model.expanded)
+        // Two presses in quick succession, then long enough for the next pair to start afresh.
+        @MainActor func doubleTap(_ point: NSPoint) async {
+            await click(point, count: 1)
+            await click(point, count: 2)
+            await wait(0.1)
+        }
+        let settle = NSEvent.doubleClickInterval + 0.1
+        var middle: NSPoint { NSPoint(x: panel.frame.width / 2, y: panel.frame.height / 2) }
+        await click(middle, count: 1)
+        await wait(settle)
+        check("one tap on the notch does not open", !model.expanded)
+        await doubleTap(middle)
+        check("double tap on the notch opens", model.expanded)
         // Held open, since the real pointer is elsewhere during a test.
         model.panel.open(.home, hold: true)
-        await wait(0.4)
-        // An empty part of the open panel, near its bottom edge.
-        let blank = NSPoint(x: HubPanelController.margin + 60, y: HubPanelController.margin + HubPanelController.tabsHeight + 6)
-        await click(blank, count: 1)
-        await wait(0.1)
+        await wait(settle)
+        let margin = HubPanelController.margin, floor = margin + HubPanelController.tabsHeight
+        let width = panel.frame.width, height = panel.frame.height
+        await click(NSPoint(x: margin + 60, y: floor + 6), count: 1)
+        await wait(settle)
         check("a single tap inside keeps it open", model.expanded)
-        await click(blank, count: 2)
-        await wait(0.1)
-        check("double tap closes", !model.expanded)
+        // Empty places all over the panel, not only its edge.
+        let blanks = [("bottom edge", NSPoint(x: margin + 60, y: floor + 6)),
+                      ("lower left", NSPoint(x: width * 0.3, y: floor + 30)),
+                      ("lower right", NSPoint(x: width * 0.75, y: floor + 25)),
+                      ("header", NSPoint(x: margin + 90, y: height - 12)),
+                      ("behind the camera", NSPoint(x: width / 2, y: height - 12))]
+        for (name, point) in blanks {
+            model.panel.open(.home, hold: true)
+            await wait(settle)
+            await doubleTap(point)
+            check("double tap closes from the \(name)", !model.expanded)
+        }
+        // Closing and opening again with no pause in between.
+        await wait(settle)
+        model.panel.open(.home, hold: true)
         await wait(0.3)
+        await doubleTap(NSPoint(x: margin + 60, y: floor + 6))
+        await doubleTap(middle)
+        check("opens again straight after closing", model.expanded)
+        model.panel.open(.home, hold: true)
+        await wait(settle)
+        // The Screenshots tab button, the second in the pill under the panel.
+        await doubleTap(NSPoint(x: width / 2 - 92, y: margin + HubPanelController.tabsHeight / 2))
+        check("double tap on a button does not close", model.expanded && model.tab == .shelf, "\(model.tab)")
+        // The close button, at the top left.
+        model.panel.open(.home, hold: true)
+        await wait(settle)
+        await click(NSPoint(x: margin + GlassShell.shoulder + 24, y: height - (model.panel.hasNotch ? model.panel.notch.height : 26) / 2), count: 1)
+        await wait(0.2)
+        check("one click on the close button closes", !model.expanded)
+        model.panel.close()
+        await wait(settle)
 
         model.panel.open(.home, hold: true)
         await wait(0.9)
@@ -434,8 +473,11 @@ final class HubSelfTest {
               "\(restarted.shelf.items.count) restored")
         model.panel.close()
         await wait(0.2)
+        await wait(NSEvent.doubleClickInterval + 0.1)
         await click(NSPoint(x: panel.frame.width / 2, y: panel.frame.height / 2), count: 1)
-        check("tap opens the shelf when it holds files", model.expanded && model.tab == .shelf)
+        await click(NSPoint(x: panel.frame.width / 2, y: panel.frame.height / 2), count: 2)
+        await wait(0.1)
+        check("double tap opens the shelf when it holds files", model.expanded && model.tab == .shelf)
 
         model.offer([kept], running: .toJPEG)
         await wait(1.5)

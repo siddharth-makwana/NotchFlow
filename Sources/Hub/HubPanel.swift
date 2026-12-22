@@ -6,12 +6,7 @@ private final class HubHostingView<Content: View>: NSHostingView<Content> {
     var onHover: (Bool) -> Void = { _ in }
     private var tracking: NSTrackingArea?
 
-    var onPress: (Int) -> Bool = { _ in false }
-
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) {
-        if !onPress(event.clickCount) { super.mouseDown(with: event) }
-    }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
@@ -45,6 +40,7 @@ final class HubPanelController: ObservableObject {
     private var watch: Timer?
     private var outsideSince: Date?
     private var holdUntilEntered = false
+    private var lastTap: (time: TimeInterval, point: NSPoint)?
     private var observer: NSObjectProtocol?
 
     init(model: HubModel) {
@@ -63,7 +59,7 @@ final class HubPanelController: ObservableObject {
         let host = HubHostingView(rootView: HubView(model: model, controller: self))
         host.sizingOptions = []
         host.onHover = { [weak self] in self?.hover($0) }
-        host.onPress = { [weak self] in self?.press(count: $0) ?? false }
+        panel.intercept = { [weak self] in self?.press($0) ?? false }
         panel.contentView = host
         observer = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                           object: nil, queue: .main) { [weak self] _ in self?.place() }
@@ -119,16 +115,30 @@ final class HubPanelController: ObservableObject {
         }
     }
 
-    /// One press on the notch opens; a double press on the open panel closes. Acting on the
-    /// press itself avoids the pause a tap recogniser needs.
-    private func press(count: Int) -> Bool {
-        if !model.expanded {
-            openFromNotch()
-            return true
+    /// A double tap anywhere on the notch opens it, and anywhere on the open panel closes it.
+    /// Taps are timed here: macOS keeps counting up across quick pairs, so opening again
+    /// straight after closing would arrive as the third and fourth click.
+    private func press(_ event: NSEvent) -> Bool {
+        let point = panel.convertPoint(toScreen: event.locationInWindow)
+        // A double tap on a button or the resize bar belongs to that control.
+        if model.expanded, isControl(event) {
+            lastTap = nil
+            return false
         }
-        guard count == 2 else { return false }
-        close()
+        let double = lastTap.map {
+            event.timestamp - $0.time <= NSEvent.doubleClickInterval && hypot(point.x - $0.point.x, point.y - $0.point.y) <= 16
+        } ?? false
+        lastTap = double ? nil : (event.timestamp, point)
+        // While closed there is nothing else a tap could be for.
+        guard double else { return !model.expanded }
+        if model.expanded { close() } else { openFromNotch() }
         return true
+    }
+
+    private func isControl(_ event: NSEvent) -> Bool {
+        guard let content = panel.contentView else { return false }
+        let hit = content.hitTest(event.locationInWindow)
+        return hit is HubResizeHandle.Handle || hit is NSControl || ControlMarker.covers(event.locationInWindow, in: content)
     }
 
     /// Straight to the files when the shelf is holding any.
@@ -155,9 +165,10 @@ final class HubPanelController: ObservableObject {
         isOpen = true
         panel.setFrame(frame, display: true)
         panel.orderFrontRegardless()
-        model.refresh()
         DispatchQueue.main.async { [self] in
             model.expanded = true
+            // After the panel is up, so reading the calendar cannot delay it.
+            DispatchQueue.main.async { [self] in model.refresh() }
         }
         watch?.invalidate()
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.watchPointer() }

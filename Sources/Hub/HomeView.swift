@@ -46,9 +46,9 @@ private struct PlayerView: View {
                 }
             } else if model.settings.showMusic {
                 HStack(spacing: 8) {
-                    Button("Open Music") { open("com.apple.Music") }
+                    Button("Open Music") { open("com.apple.Music") }.ownsDoubleTap()
                     if NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client") != nil {
-                        Button("Open Spotify") { open("com.spotify.client") }
+                        Button("Open Spotify") { open("com.spotify.client") }.ownsDoubleTap()
                     }
                 }
                 .controlSize(.small)
@@ -94,7 +94,7 @@ private struct PlayerView: View {
     private func clock(_ seconds: Double) -> String { String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60) }
 
     private func control(_ icon: String, _ label: String, _ size: CGFloat, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.system(size: size)).frame(width: 46, height: 34) }
+        Button(action: action) { Image(systemName: icon).font(.system(size: size)).frame(width: 46, height: 34) }.ownsDoubleTap()
             .buttonStyle(HoverStyle(shape: Capsule()))
             .help(label).accessibilityLabel(label)
     }
@@ -158,6 +158,7 @@ private struct AgendaView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .buttonStyle(.plain)
+        .ownsDoubleTap()
     }
 
     private func when(_ event: CalendarService.Item) -> String {

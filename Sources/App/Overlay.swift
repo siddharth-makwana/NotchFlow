@@ -2,6 +2,12 @@ import AppKit
 import SwiftUI
 
 final class OverlayPanel: NSPanel {
+    /// Sees each mouse press before any view does; true means it has been used up.
+    var intercept: ((NSEvent) -> Bool)?
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, intercept?(event) == true { return }
+        super.sendEvent(event)
+    }
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
     /// AppKit would otherwise push the window below the menu bar.

@@ -23,7 +23,7 @@ data. In the AI scene a computer-generated voice clip stands in for live audio; 
 - Optional private-notes mode, [with limits](docs/KNOWN_LIMITATIONS.md)
 
 ## Dashboard
-Click the notch. Tabs float under the panel; the teleprompter button among them opens the prompter.
+Double-tap the notch to open it, and double-tap the panel (or click ✕ at its top left) to close it. Tabs float under the panel; the teleprompter button among them opens the prompter.
 
 ![Home: player and calendar](docs/media/home.png)
 

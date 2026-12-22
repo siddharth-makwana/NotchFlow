@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The dashboard's shared look: a solid black shell that reads as part of the notch, system fonts
@@ -27,7 +28,7 @@ struct HoverStyle<S: InsettableShape>: ButtonStyle {
     var selected = false
 
     func makeBody(configuration: Configuration) -> some View {
-        Highlight(configuration: configuration, style: self)
+        Highlight(configuration: configuration, style: self).ownsDoubleTap()
     }
 
     private struct Highlight: View {
@@ -89,4 +90,24 @@ struct Hint: View {
     var body: some View {
         Text(text).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
+}
+
+/// Marks where a control is, so a double tap there is left to it instead of closing the panel.
+/// SwiftUI buttons have no view of their own to ask about.
+struct ControlMarker: NSViewRepresentable {
+    final class View: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+    func makeNSView(context: Context) -> View { View() }
+    func updateNSView(_ view: View, context: Context) {}
+
+    static func covers(_ location: NSPoint, in root: NSView) -> Bool {
+        root.subviews.contains {
+            !$0.isHidden && (($0 is View && $0.bounds.contains($0.convert(location, from: nil))) || covers(location, in: $0))
+        }
+    }
+}
+
+extension SwiftUI.View {
+    func ownsDoubleTap() -> some SwiftUI.View { background(ControlMarker()) }
 }

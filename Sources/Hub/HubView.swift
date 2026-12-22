@@ -62,7 +62,8 @@ struct HubView: View {
         return VStack(spacing: 0) {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    HStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        iconButton("xmark", "Close") { controller.close() }
                         if let message = model.message {
                             Text(message).font(.system(size: 10)).foregroundStyle(.yellow).lineLimit(1)
                         }
@@ -217,8 +218,8 @@ private struct ClaudeCard: View {
             } else {
                 Hint(service.connected ? "Send a message in Claude Code and the figures appear." : "See your usage here.")
                 HStack(spacing: 6) {
-                    if !service.connected { Button("Connect…") { setUp() } }
-                    Button("Usage page") { NSWorkspace.shared.open(URL(string: "https://claude.ai/settings/usage")!) }
+                    if !service.connected { Button("Connect…") { setUp() }.ownsDoubleTap() }
+                    Button("Usage page") { NSWorkspace.shared.open(URL(string: "https://claude.ai/settings/usage")!) }.ownsDoubleTap()
                 }
                 .controlSize(.small)
             }
@@ -454,15 +455,16 @@ private struct ShelfTab: View {
                         .font(.system(size: 10)).foregroundStyle(ink.opacity(0.4)).lineLimit(1)
                     Spacer()
                     if !model.selection.isEmpty {
-                        Button("Copy") { model.copy(model.selectedURLs) }
-                        Button("More…") { model.offer(model.selectedURLs) }
+                        Button("Copy") { model.copy(model.selectedURLs) }.ownsDoubleTap()
+                        Button("More…") { model.offer(model.selectedURLs) }.ownsDoubleTap()
                         Button { model.makePDF() } label: {
                             Label(model.selection.count > 1 ? "Combine into one PDF" : "Save as PDF", systemImage: "doc.on.doc.fill")
                         }
                         .buttonStyle(.borderedProminent)
+                        .ownsDoubleTap()
                         .disabled(!model.canMakePDF)
                     }
-                    Button("Clear all") { model.clearShelf() }
+                    Button("Clear all") { model.clearShelf() }.ownsDoubleTap()
                 }
                 .controlSize(.small)
             }
@@ -475,6 +477,7 @@ private struct ShelfTab: View {
         return VStack(spacing: 2) {
             DraggableThumbnail(path: item.path, model: model, controller: controller)
                 .frame(height: 84)
+                .ownsDoubleTap()
                 .frame(maxWidth: .infinity)
                 .background(ink.opacity(selected ? 0.22 : 0.08), in: Style.tile)
                 .overlay(Style.tile.strokeBorder(selected ? Color.accentColor : ink.opacity(0.08), lineWidth: selected ? 2 : 0.5))
@@ -500,7 +503,7 @@ private struct ShelfTab: View {
     }
 
     private func small(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).frame(width: 20, height: 20) }
+        Button(action: action) { Image(systemName: icon).frame(width: 20, height: 20) }.ownsDoubleTap()
             .buttonStyle(HoverStyle(shape: Circle())).help(label).accessibilityLabel(label)
     }
 }
@@ -590,6 +593,7 @@ private struct DropTile: View {
             ActionLabel(action: action).frame(maxHeight: .infinity)
         }
             .buttonStyle(.plain)
+            .ownsDoubleTap()
             .help("Drop files here, or click to choose them")
             .background(over ? Color.accentColor.opacity(0.45) : ink.opacity(0.075), in: Style.card)
             .overlay(Style.card.strokeBorder(over ? Color.accentColor : ink.opacity(0.08), lineWidth: over ? 1.5 : 0.5))
