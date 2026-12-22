@@ -37,6 +37,7 @@ struct HubView: View {
         ZStack(alignment: .trailing) {
             UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10)
                 .fill(.black.opacity(controller.hasNotch ? 1 : 0.85))
+            ListeningDot(assistant: model.assistant).frame(maxWidth: .infinity, alignment: .leading)
             if !model.shelf.items.isEmpty && controller.hasNotch {
                 Label("\(model.shelf.items.count)", systemImage: "photo.stack")
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
@@ -62,6 +63,15 @@ struct HubView: View {
                     tabButton(.home, "house.fill", "Dashboard")
                     tabButton(.shelf, "photo.stack.fill", "Screenshots")
                     tabButton(.drop, "tray.and.arrow.down.fill", "Actions")
+                    if let message = model.message {
+                        Text(message).font(.system(size: 10)).foregroundStyle(.yellow).lineLimit(1).padding(.leading, 4)
+                    }
+                    Spacer(minLength: 0)
+                }
+                // Nothing may sit behind the camera.
+                Color.clear.frame(width: controller.notch.width + 16)
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
                     Button { model.openTeleprompter() } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "text.alignleft").font(.system(size: 11, weight: .semibold))
@@ -72,15 +82,7 @@ struct HubView: View {
                     }
                     .buttonStyle(HoverStyle(shape: Capsule(), rest: 0.14))
                     .help("Open the teleprompter").accessibilityLabel("Open the teleprompter")
-                    if let message = model.message {
-                        Text(message).font(.system(size: 10)).foregroundStyle(.yellow).lineLimit(1).padding(.leading, 4)
-                    }
-                    Spacer(minLength: 0)
-                }
-                // Nothing may sit behind the camera.
-                Color.clear.frame(width: controller.notch.width + 16)
-                HStack(spacing: 8) {
-                    Spacer(minLength: 0)
+                    tabButton(.assistant, "sparkles", "AI NotchFlow", alwaysLabelled: true)
                     HubStatus(model: model, weather: model.weather, awake: model.awake)
                     iconButton("gearshape.fill", "Dashboard settings") { controller.close(); model.showSettings() }
                     iconButton("chevron.up", "Close") { controller.close() }
@@ -93,6 +95,7 @@ struct HubView: View {
                 case .home: HomeTab(model: model)
                 case .shelf: ShelfTab(model: model, controller: controller)
                 case .drop: DropTab(model: model)
+                case .assistant: AssistantTab(assistant: model.assistant) { model.assistant.start(language: model.speechLanguage) }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -113,18 +116,18 @@ struct HubView: View {
         .foregroundStyle(ink)
     }
 
-    private func tabButton(_ tab: HubTab, _ icon: String, _ label: String) -> some View {
+    private func tabButton(_ tab: HubTab, _ icon: String, _ label: String, alwaysLabelled: Bool = false) -> some View {
         let selected = model.tab == tab
         return Button { model.tab = tab } label: {
             HStack(spacing: 6) {
                 Image(systemName: icon).font(.system(size: 12, weight: .semibold))
-                if selected { Text(label).font(.system(size: 11, weight: .semibold)).fixedSize() }
+                if selected || alwaysLabelled { Text(label).font(.system(size: 11, weight: .semibold)).fixedSize() }
             }
             .foregroundStyle(selected ? .black : .white)
             .padding(.horizontal, 10)
             .frame(height: 24)
         }
-        .buttonStyle(HoverStyle(shape: Capsule(), selected: selected))
+        .buttonStyle(HoverStyle(shape: Capsule(), rest: alwaysLabelled ? 0.14 : 0, selected: selected))
         .help(label).accessibilityLabel(label)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -135,6 +138,16 @@ struct HubView: View {
         }
         .buttonStyle(HoverStyle(shape: Capsule()))
         .help(label).accessibilityLabel(label)
+    }
+}
+
+private struct ListeningDot: View {
+    @ObservedObject var assistant: AssistantService
+    var body: some View {
+        if assistant.listening {
+            Circle().fill(.red).frame(width: 8, height: 8).padding(.leading, 13)
+                .accessibilityLabel("AI NotchFlow is listening")
+        }
     }
 }
 
@@ -151,9 +164,8 @@ private struct HubStatus: View {
             Label("\(Int(now.temperature.rounded()))°", systemImage: now.summary.symbol)
                 .symbolRenderingMode(.multicolor)
                 .font(.system(size: 12, weight: .semibold))
+                .fixedSize()
         }
-        Text(Date(), format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
-            .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
     }
 }
 

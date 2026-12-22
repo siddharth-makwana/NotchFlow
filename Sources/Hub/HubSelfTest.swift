@@ -79,7 +79,23 @@ final class HubSelfTest {
         check("live weather loads", service.now != nil && service.place == "London", service.problem ?? "\(service.now?.temperature ?? 0)°")
     }
 
+    /// The model on this Mac, with a typed question; no audio is captured.
+    @MainActor private func assistant() async {
+        let service = model.assistant
+        do {
+            let name = try await AssistantService.readyModel()
+            check("local model is ready", true, name)
+        } catch {
+            return check("local model is ready", false, error.localizedDescription)
+        }
+        service.useModelForTesting(try? await AssistantService.readyModel())
+        service.ask("What is the capital city of France, please?")
+        for _ in 0..<120 where service.thinking { await wait(0.5) }
+        check("local model answers", service.answer.contains("Paris"), service.answer)
+    }
+
     @MainActor func run() async {
+        await assistant()
         await liveWeather()
         await watcher()
         more()
@@ -396,6 +412,10 @@ final class HubSelfTest {
         model.panel.open(.home, hold: true)
         await wait(0.6)
         snapshot(panel, "hub-home")
+
+        model.panel.open(.assistant, hold: true)
+        await wait(0.5)
+        snapshot(panel, "hub-ai")
 
         model.showSettings()
         await wait(0.8)

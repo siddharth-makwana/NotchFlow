@@ -40,3 +40,9 @@ to your audience until you have checked: share one window rather than the screen
 - Launch at login may need approval in System Settings for an ad-hoc signed app.
 - On this Mac, Xcode prints CoreSimulator / CoreDevice plug-in warnings during builds (its first-launch components
   look out of date). The macOS build is unaffected.
+
+## AI NotchFlow
+- Needs Ollama with a model such as `llama3.2`; NotchFlow does not download one.
+- Suggested answers come from a small local model and can be wrong. Check before repeating them.
+- It hears everything the Mac plays and cannot tell speakers apart. It does not listen to your microphone.
+- On-device speech recognition must be installed for your language.

@@ -3,7 +3,7 @@ import Combine
 import SwiftUI
 
 enum HubTab: String, CaseIterable {
-    case home, shelf, drop
+    case home, shelf, drop, assistant
 }
 
 /// The notch dashboard. Independent of the teleprompter; it only steps aside while that is on screen.
@@ -21,6 +21,7 @@ final class HubModel: ObservableObject {
     let directory: URL
     let store: FileStore
     let awake = KeepAwake()
+    let assistant = AssistantService()
     let weather = WeatherService()
     let music = MusicService()
     let claude: ClaudeService
@@ -28,6 +29,7 @@ final class HubModel: ObservableObject {
     let icons = FaviconStore()
     private(set) var panel: HubPanelController!
     private let prompter: Prompter
+    var speechLanguage: String { prompter.speechLanguage }
     private let watcher = ScreenshotWatcher()
     private var expiry: Timer?
     private var mailTimer: Timer?
@@ -46,6 +48,10 @@ final class HubModel: ObservableObject {
         claude = ClaudeService(directory: directory)
         mail = MailService(testing: testing)
         if let saved = store.load("hub.json", decode: HubSettings.decode) { settings = saved }
+        // The closed notch shows when it is listening.
+        assistant.$listening.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.panel?.place() }
+            .store(in: &observers)
         prompter.$isVisible.removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.panel?.teleprompter(isVisible: $0) }
             .store(in: &observers)
@@ -60,6 +66,7 @@ final class HubModel: ObservableObject {
     }
 
     func shutdown() {
+        Task { @MainActor [assistant] in assistant.stop() }
         awake.stop()
         watcher.stop()
         for item in shelf.items where item.temporary && !item.pinned { try? FileManager.default.removeItem(atPath: item.path) }
@@ -106,6 +113,7 @@ final class HubModel: ObservableObject {
         } else {
             panel.hide()
             awake.stop()
+            Task { @MainActor [assistant] in assistant.stop() }
         }
     }
 

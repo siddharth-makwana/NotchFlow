@@ -191,6 +191,9 @@ final class Prompter: ObservableObject {
 
     // MARK: Visibility
 
+    /// The language chosen for speech, also used by AI NotchFlow.
+    var speechLanguage: String { model.settings.defaultLanguage }
+
     func show() { model.overlay.show() }
 
     func hide() {

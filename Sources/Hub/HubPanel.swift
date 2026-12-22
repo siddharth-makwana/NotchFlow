@@ -25,7 +25,7 @@ private final class HubHostingView<Content: View>: NSHostingView<Content> {
 
 /// One window that is exactly the notch while closed and the dashboard while open.
 final class HubPanelController: ObservableObject {
-    static let openWidth: CGFloat = 780
+    static let openWidth: CGFloat = 880
     /// How long the panel stays after the pointer leaves it.
     static let lingerSeconds: TimeInterval = 10
     /// Clear space around the open shell for its shadow.
@@ -86,7 +86,7 @@ final class HubPanelController: ObservableObject {
             height = header + CGFloat(body) + Self.margin
         } else {
             // Grows a little to show how many screenshots are waiting.
-            width = size.width + (model.shelf.items.isEmpty || rect == nil ? 0 : 68)
+            width = size.width + ((model.shelf.items.isEmpty && !model.assistant.listening) || rect == nil ? 0 : 68)
             height = size.height
         }
         let centre = rect?.midX ?? screen.frame.midX
@@ -130,7 +130,9 @@ final class HubPanelController: ObservableObject {
     }
 
     /// Straight to the files when the shelf is holding any.
-    func openFromNotch() { open(model.shelf.items.isEmpty ? .home : .shelf) }
+    func openFromNotch() {
+        open(model.assistant.listening ? .assistant : model.shelf.items.isEmpty ? .home : .shelf)
+    }
 
     private func hover(_ inside: Bool) {
         guard inside, !model.expanded, model.settings.openOnHover else { return }
@@ -181,7 +183,9 @@ final class HubPanelController: ObservableObject {
         shell.size.height -= Self.margin
         let inside = shell.insetBy(dx: -8, dy: -8).contains(NSEvent.mouseLocation)
         if inside { holdUntilEntered = false }
-        if inside || draggingOut || resizing || holdUntilEntered {
+        // Stays up while you are reading answers.
+        let reading = model.assistant.listening && model.tab == .assistant
+        if inside || draggingOut || resizing || reading || holdUntilEntered {
             outsideSince = nil
         } else if let since = outsideSince {
             if Date().timeIntervalSince(since) > Self.lingerSeconds { close() }

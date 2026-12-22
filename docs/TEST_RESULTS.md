@@ -65,6 +65,10 @@ weather request. In the installed app, a screenshot-named file placed on the Des
 and settings window were clicked through. Two teleprompter timing checks and idle CPU fail now and then when the Mac
 is in use during a run; they passed in the latest run.
 
+AI NotchFlow (2.1.0): unit tests cover sentence filtering, the SKIP reply, stream parsing and model choice; the
+self-test asks the local model a typed question. Listening to real Mac audio was confirmed by hand by the owner
+(answers appeared); accuracy and delay were not measured.
+
 ## 3. Checked by eye
 Window captures of the live overlay, main window, sidebar and welcome screen (and its "Show the Teleprompter"
 button); render snapshots of the overlay (notch, hover dock, light theme, floating, bottom centre), settings panes and

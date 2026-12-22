@@ -8,8 +8,8 @@
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>NotchFlow</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.0.0</string>
-  <key>CFBundleVersion</key><string>2</string>
+  <key>CFBundleShortVersionString</key><string>2.1.0</string>
+  <key>CFBundleVersion</key><string>3</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
@@ -17,10 +17,11 @@
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSSupportsAutomaticTermination</key><false/>
   <key>NSSupportsSuddenTermination</key><false/>
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>NotchFlow listens so the script scrolls when you speak. Audio is not recorded or stored.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
-  <string>NotchFlow recognises the words you read so the script can follow you.</string>
+  <string>NotchFlow recognises speech on this Mac so the script can follow you, and so AI NotchFlow can write down what it hears.</string>
   <key>NSAppleEventsUsageDescription</key>
   <string>NotchFlow controls Spotify or Music from the notch, and uses Pages, Keynote or Numbers to convert their files to PDF.</string>
   <key>NSDesktopFolderUsageDescription</key>

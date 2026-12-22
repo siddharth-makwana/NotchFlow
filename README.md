@@ -32,6 +32,12 @@ Click the notch (opening on hover can be turned on in its settings). It has its 
 - **Gmail** unread senders and subjects, with an app password kept in the Keychain
 - **Claude limits**, from Claude Code's status line (see [limitations](docs/KNOWN_LIMITATIONS.md))
 
+## AI NotchFlow
+Its own button on the dashboard, off until you start it. It listens to the Mac's sound, writes it down with Apple's
+on-device speech recognition and asks a Llama model in [Ollama](https://ollama.com) on this Mac for a suggested
+answer. Nothing is recorded or leaves the computer. It needs Screen & System Audio Recording and Speech Recognition
+permission. Tell people before transcribing them.
+
 ## Install
 Build it (below), then follow [docs/INSTALL.md](docs/INSTALL.md). Requires macOS 14+ on Apple Silicon.
 
