@@ -5,7 +5,7 @@
 Two tools for the MacBook camera notch, in one app: a **teleprompter** and a separate **dashboard**.
 Swift, SwiftUI and AppKit; free, with no third-party code or analytics. Data stays on this Mac.
 
-![NotchFlow in action](docs/media/demo.gif)
+![NotchFlow in action](docs/media/demo.webp)
 
 [Watch the video (MP4, 24 s)](docs/media/demo.mp4)
 
