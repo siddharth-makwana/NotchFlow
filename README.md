@@ -7,7 +7,7 @@ Swift, SwiftUI and AppKit; free, with no third-party code or analytics. Data sta
 
 ![NotchFlow in action](docs/media/demo.gif)
 
-[Watch the video (MP4, 39 s)](docs/media/demo.mp4)
+[Watch the video (MP4, 24 s)](docs/media/demo.mp4)
 
 *Recorded from the app's own windows on a plain backdrop. Calendar, music, mail, weather and Claude figures are sample
 data. In the AI scene a computer-generated voice clip stands in for live audio; the transcription and the answer are real.*
