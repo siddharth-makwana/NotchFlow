@@ -1,0 +1,258 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+private final class HubHostingView<Content: View>: NSHostingView<Content> {
+    var onHover: (Bool) -> Void = { _ in }
+    private var tracking: NSTrackingArea?
+
+    var onPress: (Int) -> Bool = { _ in false }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        if !onPress(event.clickCount) { super.mouseDown(with: event) }
+    }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+    override func mouseEntered(with event: NSEvent) { super.mouseEntered(with: event); onHover(true) }
+    override func mouseExited(with event: NSEvent) { super.mouseExited(with: event); onHover(false) }
+}
+
+/// One window that is exactly the notch while closed and the dashboard while open.
+final class HubPanelController: ObservableObject {
+    static let openWidth: CGFloat = 780
+    /// How long the panel stays after the pointer leaves it.
+    static let lingerSeconds: TimeInterval = 10
+    /// Clear space around the open shell for its shadow.
+    static let margin: CGFloat = 30
+
+    @Published private(set) var notch = CGSize(width: 180, height: 4)
+    private(set) var hasNotch = false
+    let panel: OverlayPanel
+    var draggingOut = false
+    var resizing = false
+    private unowned let model: HubModel
+    private var hiddenForPrompter = false
+    /// Which frame the window should have. Set at once, ahead of the animated `model.expanded`.
+    private var isOpen = false
+    private var watch: Timer?
+    private var outsideSince: Date?
+    private var holdUntilEntered = false
+    private var observer: NSObjectProtocol?
+
+    init(model: HubModel) {
+        self.model = model
+        panel = OverlayPanel(contentRect: NSRect(x: 0, y: 0, width: 180, height: 32),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.setAccessibilityLabel("NotchFlow dashboard")
+        let host = HubHostingView(rootView: HubView(model: model, controller: self))
+        host.sizingOptions = []
+        host.onHover = { [weak self] in self?.hover($0) }
+        host.onPress = { [weak self] in self?.press(count: $0) ?? false }
+        panel.contentView = host
+        observer = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in self?.place() }
+    }
+
+    private var screen: NSScreen? {
+        NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main
+    }
+
+    private func frame(open: Bool) -> NSRect? {
+        guard let screen else { return nil }
+        let rect = ScreenGeometry.notchRect(frame: screen.frame, topInset: screen.safeAreaInsets.top,
+                                            leftArea: screen.auxiliaryTopLeftArea, rightArea: screen.auxiliaryTopRightArea)
+        hasNotch = rect != nil
+        let size = rect?.size ?? CGSize(width: 180, height: 4)
+        if size != notch { notch = size }
+        let width: CGFloat, height: CGFloat
+        if open {
+            width = min(Self.openWidth, screen.frame.width - 80) + Self.margin * 2
+            let header = rect?.height ?? 26
+            let body = HubSettings.clampHeight(model.settings.panelHeight, available: screen.frame.height - header - 100)
+            height = header + CGFloat(body) + Self.margin
+        } else {
+            // Grows a little to show how many screenshots are waiting.
+            width = size.width + (model.shelf.items.isEmpty || rect == nil ? 0 : 68)
+            height = size.height
+        }
+        let centre = rect?.midX ?? screen.frame.midX
+        return NSRect(x: (centre - width / 2).rounded(), y: screen.frame.maxY - height, width: width, height: height)
+    }
+
+    func place() {
+        guard let frame = frame(open: isOpen) else { return }
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
+    }
+
+    func show() {
+        place()
+        if !hiddenForPrompter { panel.orderFrontRegardless() }
+    }
+
+    func hide() {
+        close()
+        panel.orderOut(nil)
+    }
+
+    func teleprompter(isVisible: Bool) {
+        hiddenForPrompter = isVisible
+        if isVisible {
+            hide()
+        } else if model.settings.enabled {
+            show()
+        }
+    }
+
+    /// One press on the notch opens; a double press on the open panel closes. Acting on the
+    /// press itself avoids the pause a tap recogniser needs.
+    private func press(count: Int) -> Bool {
+        if !model.expanded {
+            openFromNotch()
+            return true
+        }
+        guard count == 2 else { return false }
+        close()
+        return true
+    }
+
+    /// Straight to the files when the shelf is holding any.
+    func openFromNotch() { open(model.shelf.items.isEmpty ? .home : .shelf) }
+
+    private func hover(_ inside: Bool) {
+        guard inside, !model.expanded, model.settings.openOnHover else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+            guard let self, self.panel.frame.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation) else { return }
+            self.open(.home)
+        }
+    }
+
+    /// `hold` keeps it open until the pointer has visited, for opening from the menu bar.
+    func open(_ tab: HubTab, hold: Bool = false) {
+        guard model.settings.enabled, !hiddenForPrompter else { return }
+        model.tab = tab
+        let wasOpen = isOpen && model.expanded
+        holdUntilEntered = hold
+        outsideSince = nil
+        guard !wasOpen, let frame = frame(open: true) else { return }
+        isOpen = true
+        panel.setFrame(frame, display: true)
+        panel.orderFrontRegardless()
+        model.refresh()
+        DispatchQueue.main.async { [self] in
+            model.expanded = true
+        }
+        watch?.invalidate()
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.watchPointer() }
+        RunLoop.main.add(timer, forMode: .common)
+        watch = timer
+    }
+
+    /// Drag of the bottom edge: the top stays on the screen edge and only the height changes.
+    func resize(from start: CGFloat, by deltaY: CGFloat) {
+        let header = hasNotch ? notch.height : 26
+        let available = (screen?.frame.height ?? 900) - header - 100
+        model.settings.panelHeight = HubSettings.clampHeight(Double(start - deltaY - header - Self.margin), available: available)
+        place()
+    }
+
+    func resetHeight() {
+        model.settings.panelHeight = HubSettings.defaultPanelHeight
+        place()
+    }
+
+    private func watchPointer() {
+        // The shell itself, without the shadow's margin.
+        var shell = panel.frame.insetBy(dx: Self.margin, dy: 0)
+        shell.origin.y += Self.margin
+        shell.size.height -= Self.margin
+        let inside = shell.insetBy(dx: -8, dy: -8).contains(NSEvent.mouseLocation)
+        if inside { holdUntilEntered = false }
+        if inside || draggingOut || resizing || holdUntilEntered {
+            outsideSince = nil
+        } else if let since = outsideSince {
+            if Date().timeIntervalSince(since) > Self.lingerSeconds { close() }
+        } else {
+            outsideSince = Date()
+        }
+        if model.expanded, model.settings.showMusic, !model.testing { model.music.refresh() }
+    }
+
+    func close() {
+        watch?.invalidate()
+        watch = nil
+        outsideSince = nil
+        if model.message != "Working…" { model.dropped = [] }
+        isOpen = false
+        model.expanded = false
+        place()
+    }
+}
+
+/// The bar on the dashboard's bottom edge.
+struct HubResizeHandle: NSViewRepresentable {
+    let controller: HubPanelController
+
+    final class Handle: NSView {
+        weak var controller: HubPanelController?
+        private var start: CGFloat = 0
+        private var mouse = NSPoint.zero
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeUpDown) }
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 { controller?.resetHeight() }
+            controller?.resizing = true
+            start = window?.frame.height ?? 0
+            mouse = NSEvent.mouseLocation
+        }
+        override func mouseDragged(with event: NSEvent) {
+            controller?.resize(from: start, by: NSEvent.mouseLocation.y - mouse.y)
+        }
+        override func mouseUp(with event: NSEvent) { controller?.resizing = false }
+        override func draw(_ dirtyRect: NSRect) {
+            NSColor(white: 1, alpha: 0.35).setFill()
+            NSBezierPath(roundedRect: NSRect(x: bounds.midX - 22, y: 5, width: 44, height: 4),
+                         xRadius: 2, yRadius: 2).fill()
+        }
+    }
+
+    func makeNSView(context: Context) -> Handle {
+        let view = Handle()
+        view.controller = controller
+        view.toolTip = "Drag to change the height. Double-click to reset."
+        view.setAccessibilityElement(true)
+        view.setAccessibilityRole(.handle)
+        view.setAccessibilityLabel("Resize dashboard height")
+        return view
+    }
+    func updateNSView(_ view: Handle, context: Context) {}
+}
+
+/// Collects the file URLs of a drop.
+func loadFileURLs(_ providers: [NSItemProvider], then: @escaping ([URL]) -> Void) {
+    let group = DispatchGroup()
+    var urls: [Int: URL] = [:]
+    for (index, provider) in providers.enumerated() {
+        group.enter()
+        _ = provider.loadObject(ofClass: URL.self) { url, _ in
+            DispatchQueue.main.async {
+                if let url, url.isFileURL { urls[index] = url }
+                group.leave()
+            }
+        }
+    }
+    group.notify(queue: .main) { then(urls.sorted { $0.key < $1.key }.map(\.value)) }
+}

@@ -29,6 +29,10 @@ final class SelfTest {
         try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         Task { @MainActor in
             await exercise()
+            model.prompter.hide()
+            await wait(0.6)
+            await HubSelfTest(model: delegate.hub, prompter: model.prompter, output: output) { [self] in check($0, $1, $2) }.run()
+            delegate.hub.shutdown()
             lines.append("")
             lines.append(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
             try? lines.joined(separator: "\n").write(to: output.appendingPathComponent("results.txt"),
@@ -121,7 +125,22 @@ final class SelfTest {
         check("A zero-size resize leaves the window unchanged", panel.frame == before, "\(before) → \(panel.frame)")
         overlay.resize(from: before, by: CGSize(width: 80, height: -40))
         check("Floating window resizes from its corner", panel.frame.width == before.width + 80
+
               && panel.frame.height == before.height + 40 && panel.frame.maxY == before.maxY, "\(panel.frame)")
+        // Bottom edge: height changes, top stays.
+        model.displayProfile.placement = .notch
+        model.displayProfile.height = 0
+        overlay.refresh()
+        let tall = panel.frame
+        overlay.resizeHeight(from: tall, by: -80)
+        let grown = panel.frame
+        overlay.resizeHeight(from: grown, by: 110)
+        check("Bottom edge resizes height under the notch",
+              grown.height - tall.height == 80 && panel.frame.height == grown.height - 110
+              && grown.maxY == tall.maxY && panel.frame.maxY == tall.maxY && panel.frame.width == tall.width,
+              "\(Int(tall.height)) → \(Int(grown.height)) → \(Int(panel.frame.height))")
+        overlay.resetHeight()
+        check("Height resets to automatic", panel.frame.height == tall.height)
         model.displayProfile = DisplayProfile()
         model.settings.privateMode = true
         await wait(0.2)

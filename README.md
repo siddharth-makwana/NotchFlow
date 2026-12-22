@@ -2,8 +2,8 @@
 
 # NotchFlow
 
-A native, free, local teleprompter that hangs from the MacBook camera notch.
-Swift, SwiftUI and AppKit; no third-party code, accounts, analytics or API keys.
+Two tools for the MacBook camera notch, in one app: a **teleprompter** and a separate **dashboard**.
+Swift, SwiftUI and AppKit; free, with no third-party code or analytics. Data stays on this Mac.
 
 ![Teleprompter under the notch](docs/images/overlay.png)
 
@@ -20,6 +20,17 @@ Controls appear in a dock when you point at it:
 - Fonts, colours, themes, glass finish, mirror mode, reading profiles
 - Remappable global shortcuts, menu bar controls
 - Optional private-notes mode, [with limits](docs/KNOWN_LIMITATIONS.md)
+
+## Dashboard
+![Notch dashboard (sample data)](docs/images/dashboard.png)
+
+Click the notch (opening on hover can be turned on in its settings). It has its own menu bar icon and settings, and steps aside while the teleprompter is up. Its **Prompter** button opens the teleprompter.
+
+- **Screenshot shelf:** new screenshots stay in the notch for a minute; click to copy or drag into any app; tick several to make one PDF; pinned files stay after a restart
+- **Drop to Action:** drag files to the notch, or click an action to choose them, to zip, convert, combine, compress, read text or cut out a background
+- **Website shortcuts**, **keep Mac awake**, **weather** (Open-Meteo), **Spotify / Music** controls
+- **Gmail** unread senders and subjects, with an app password kept in the Keychain
+- **Claude limits**, from Claude Code's status line (see [limitations](docs/KNOWN_LIMITATIONS.md))
 
 ## Install
 Build it (below), then follow [docs/INSTALL.md](docs/INSTALL.md). Requires macOS 14+ on Apple Silicon.
@@ -41,6 +52,7 @@ Data is stored in `~/Library/Application Support/NotchFlow` (one-generation back
 
 ## Source layout
 - `Sources/Core` — pure logic: parsing, scroll engine, speech alignment, voice detection, layout, shortcuts, persistence
+- `Sources/Hub` — the dashboard: panel, shelf, file actions, mail and widgets
 - `Sources/App` — overlay window, rendering, audio and speech, displays, hot keys, capture check, UI
 - `Tests/CoreTests` — unit tests
 - `NotchFlow.xcodeproj` — open in Xcode; `Package.swift` is only for the unit tests

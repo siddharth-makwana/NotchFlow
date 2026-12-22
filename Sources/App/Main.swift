@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private(set) var model: AppModel!
     private var window: NSWindow?
     private var statusItem: NSStatusItem?
+    private(set) var hub: HubModel!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let arguments = CommandLine.arguments
@@ -37,11 +38,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         buildMainMenu()
         buildStatusItem()
 
+        // The dashboard is a separate feature: its own files, menu bar icon and settings window.
+        hub = HubModel(directory: model.store.directory, prompter: model.prompter, testing: selfTest != nil)
+        hub.start()
+        model.showDashboard = { [weak self] in self?.hub.returnFromTeleprompter() }
+
         if let selfTest {
             SelfTest(model: model, output: selfTest, delegate: self).run()
             return
         }
-        showMainWindow(nil)
+        if !model.settings.onboarded || !hub.settings.enabled || NSScreen.screens.allSatisfy({ $0.safeAreaInsets.top == 0 }) {
+            showMainWindow(nil)
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -51,7 +59,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return true
     }
 
-    func applicationWillTerminate(_ notification: Notification) { model?.shutdown() }
+    func applicationWillTerminate(_ notification: Notification) {
+        hub?.shutdown()
+        model?.shutdown()
+    }
 
     var mainWindow: NSWindow? { window }
 

@@ -57,6 +57,8 @@ final class AppModel: ObservableObject {
     private(set) var overlay: OverlayController!
     let hotKeys = HotKeyCenter()
     var openMainWindow: (Section?) -> Void = { _ in }
+    /// Set by the app delegate; the dashboard is a separate feature.
+    var showDashboard: () -> Void = {}
 
     private var saveWork: DispatchWorkItem?
     private var reloadWork: DispatchWorkItem?

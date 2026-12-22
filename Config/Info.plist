@@ -8,8 +8,8 @@
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>NotchFlow</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>2.0.0</string>
+  <key>CFBundleVersion</key><string>2</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
@@ -21,5 +21,9 @@
   <string>NotchFlow listens so the script scrolls when you speak. Audio is not recorded or stored.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
   <string>NotchFlow recognises the words you read so the script can follow you.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>NotchFlow controls Spotify or Music from the notch, and uses Pages, Keynote or Numbers to convert their files to PDF.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>NotchFlow shows your new screenshots in the notch. It does not delete or change them.</string>
 </dict>
 </plist>

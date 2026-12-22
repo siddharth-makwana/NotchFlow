@@ -1,7 +1,7 @@
 # Test results — 22 December 2026
 MacBook Air (Mac17,3, M5), macOS 27.2.1, Xcode 27.3. Release build, arm64.
 
-## 1. Automated unit tests: 32 passed, 0 failed
+## 1. Automated unit tests: 42 passed, 0 failed
 Parsing and pause markers (incl. Hindi), Markdown stripping, scroll timing and pauses, line mapping and reading-line
 position, speech alignment (noisy, skipped, ad-lib, Hindi), voice detection, notch and placement geometry,
 shortcut conflicts, persistence, backup recovery.
@@ -50,6 +50,21 @@ All checks passed.
 ```
 The hot-key check sends a synthetic Carbon event; it does not press physical keys.
 
+### Dashboard (same self-test, build 2.0.0)
+Passed, using temporary files, a private pasteboard, a temporary home folder and a mail server on this Mac:
+PNG/JPEG/HEIC conversion, half size, image and text to PDF, combine, split, PDF to images, text recognition, zip and
+unzip with originals unchanged; screenshot recognition, 60-second expiry without deleting the file, copy; status line
+add, save and remove; keep awake (seen in `pmset`); IMAP sign-in, unread headers, read-only access, refused sign-in;
+panel size closed and open, stepping aside for the teleprompter, turning off.
+
+Not run: background removal, compress, AirDrop, Office and iWork conversion, real weather, music and website icons.
+
+Later additions, also passing: taps and double tap, the Prompter and back buttons, resize bars, selecting shots and
+making one PDF, pinned files surviving a restart, the screenshot watcher on a temporary folder, compress, and a live
+weather request. In the installed app, a screenshot-named file placed on the Desktop reached the notch, and the tabs
+and settings window were clicked through. Two teleprompter timing checks and idle CPU fail now and then when the Mac
+is in use during a run; they passed in the latest run.
+
 ## 3. Checked by eye
 Window captures of the live overlay, main window, sidebar and welcome screen (and its "Show the Teleprompter"
 button); render snapshots of the overlay (notch, hover dock, light theme, floating, bottom centre), settings panes and
@@ -71,3 +86,9 @@ The voice and speech code has never run, including the permission requests.
 - [ ] Sleep and wake while playing
 - [ ] External display: connect, choose, disconnect
 - [ ] Launch at login, hidden Dock icon, VoiceOver, Reduce Motion
+- [ ] Dashboard: a click on the notch opens it, moving away closes it, clicks around the closed notch still work
+- [ ] A real screenshot reaches the shelf; drag one and several into a chat
+- [ ] Drag a file onto the notch and onto an action
+- [ ] Gmail sign-in with an app password
+- [ ] Connect Claude Code, send a message in the desktop app, see whether figures arrive
+- [ ] Spotify / Music controls and their permission prompt; a PowerPoint or Pages file to PDF

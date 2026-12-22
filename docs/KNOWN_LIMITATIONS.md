@@ -19,6 +19,19 @@ to your audience until you have checked: share one window rather than the screen
 - Offsets do not apply in Camera Notch placement; use another placement to move it.
 - Only the built-in notched display was available for testing; external displays are untested on hardware.
 
+## Dashboard
+- **Claude limits:** figures come from Claude Code's status line, after the first reply in a session, so they are only
+  as fresh as your last session. It is not confirmed that the Claude desktop app runs a status line.
+- **Screenshot shelf:** with macOS's floating thumbnail on, a screenshot arrives only after the thumbnail goes. A
+  screenshot saved to a folder other than the one set in the screenshot toolbar is not seen. Clipboard capture treats
+  any picture copied without a file or text as a screenshot.
+- **Drop to Action:** converting Word and similar files keeps text and simple layout, not complex design. PowerPoint,
+  Excel and Apple's formats need Keynote, Numbers or Pages and permission to control them (not yet tried). There is no
+  RAR, 7z, video or audio conversion.
+- **Gmail:** needs an app password, which grants wide access to the account; some work accounts do not allow one.
+- **Music:** Spotify and Apple Music only.
+- The dashboard is on the notched display only.
+
 ## Other
 - Global shortcuts override the same keys in other apps (⇧⌘P, ⇧⌘←/→ are common). Remap them if needed.
 - It collapses automatically when a script finishes (optional), not on pause.

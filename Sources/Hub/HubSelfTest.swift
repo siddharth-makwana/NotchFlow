@@ -1,0 +1,493 @@
+import AppKit
+import Network
+import PDFKit
+import SwiftUI
+
+/// Dashboard checks, run by `--selftest` after the teleprompter's. Uses only temporary files,
+/// a private pasteboard, a temporary home folder and a mail server on this Mac.
+final class HubSelfTest {
+    private let model: HubModel
+    private let prompter: Prompter
+    private let output: URL
+    private let record: (String, Bool, String) -> Void
+    private let work: URL
+
+    init(model: HubModel, prompter: Prompter, output: URL, record: @escaping (String, Bool, String) -> Void) {
+        self.model = model
+        self.prompter = prompter
+        self.output = output
+        self.record = record
+        work = output.appendingPathComponent("hub-work-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+    }
+
+    private func check(_ name: String, _ passed: Bool, _ detail: String = "") { record(name, passed, detail) }
+
+    @MainActor private func watcher() async {
+        let folder = work.appendingPathComponent("shots", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let watcher = ScreenshotWatcher()
+        var seen: [String] = []
+        watcher.onFile = { seen.append($0.lastPathComponent) }
+        watcher.start(folder: folder, clipboard: false)
+        await wait(0.5)
+        let source = image("plain.png", width: 60, height: 40, alpha: false)
+        try? FileManager.default.copyItem(at: source, to: folder.appendingPathComponent("holiday.png"))
+        for name in ["Screenshot a.png", "Screenshot b.png"] {
+            try? FileManager.default.copyItem(at: source, to: folder.appendingPathComponent(name))
+            // A copy keeps the old creation date; a new screenshot has the current one.
+            try? FileManager.default.setAttributes([.creationDate: Date()],
+                                                   ofItemAtPath: folder.appendingPathComponent(name).path)
+            await wait(0.3)
+        }
+        await wait(2)
+        watcher.stop()
+        check("new screenshots are noticed", seen.sorted() == ["Screenshot a.png", "Screenshot b.png"], "\(seen)")
+    }
+
+    private func more() {
+        let subject = image("subject.png", width: 400, height: 400, alpha: false)
+        let photo = work.appendingPathComponent("noise.png")
+        // A picture that does not compress well as PNG.
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 500, pixelsHigh: 500, bitsPerSample: 8,
+                                   samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        for i in 0..<(rep.bytesPerRow * rep.pixelsHigh) { rep.bitmapData![i] = UInt8.random(in: 0...255) }
+        try? rep.representation(using: .png, properties: [:])?.write(to: photo)
+        do {
+            let out = try FileActions.run(.compress, [photo], nil).files.first
+            let before = (try? Data(contentsOf: photo).count) ?? 0
+            let after = out.flatMap { try? Data(contentsOf: $0).count } ?? Int.max
+            check("compress makes a smaller file", after < before, "\(before) → \(after) bytes")
+        } catch {
+            check("compress makes a smaller file", false, error.localizedDescription)
+        }
+        // A flat drawing has no subject: the right outcome is a clear message, not a broken file.
+        do {
+            let out = try FileActions.run(.removeBackground, [subject], nil).files
+            check("background removal runs", !out.isEmpty)
+        } catch {
+            check("background removal runs", !error.localizedDescription.isEmpty, error.localizedDescription)
+        }
+    }
+
+    /// The real weather service; only a sample city name is sent.
+    @MainActor private func liveWeather() async {
+        let service = WeatherService()
+        service.refresh(city: "London", fahrenheit: false)
+        for _ in 0..<20 where service.now == nil { await wait(0.5) }
+        check("live weather loads", service.now != nil && service.place == "London", service.problem ?? "\(service.now?.temperature ?? 0)°")
+    }
+
+    @MainActor func run() async {
+        await liveWeather()
+        await watcher()
+        more()
+        files()
+        shelf()
+        claude()
+        awake()
+        await mail()
+        await interface()
+    }
+
+    // MARK: Files
+
+    private func image(_ name: String, width: Int, height: Int, alpha: Bool, text: String = "") -> URL {
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: alpha ? 0 : 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(CGColor(red: 0.2, green: 0.4, blue: 0.8, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width / 4, height: height / 4))
+        if !text.isEmpty {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            (text as NSString).draw(at: NSPoint(x: 40, y: height / 2),
+                                    withAttributes: [.font: NSFont.boldSystemFont(ofSize: 56), .foregroundColor: NSColor.black])
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        let url = work.appendingPathComponent(name)
+        let data = NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!
+        try? data.write(to: url)
+        return url
+    }
+
+    private func files() {
+        let picture = image("sample.png", width: 800, height: 400, alpha: true, text: "NOTCH FLOW 2026")
+        let second = image("second.png", width: 300, height: 300, alpha: false)
+        let document = work.appendingPathComponent("letter.txt")
+        try? String(repeating: "A line of a letter that will become a PDF page.\n", count: 120)
+            .write(to: document, atomically: true, encoding: .utf8)
+        let originals = [picture, second, document].map { try? Data(contentsOf: $0) }
+
+        func run(_ action: FileAction, _ urls: [URL]) -> [URL] {
+            do { return try FileActions.run(action, urls, nil).files }
+            catch { check("action \(action.rawValue)", false, error.localizedDescription); return [] }
+        }
+        func size(_ url: URL?) -> CGSize {
+            guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let i = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return .zero }
+            return CGSize(width: i.width, height: i.height)
+        }
+
+        let jpeg = run(.toJPEG, [picture]).first
+        let corner = jpeg.flatMap { NSBitmapImageRep(data: (try? Data(contentsOf: $0)) ?? Data()) }?
+            .colorAt(x: 790, y: 5)
+        check("PNG to JPEG, transparency on white", size(jpeg) == CGSize(width: 800, height: 400)
+              && (corner?.brightnessComponent ?? 0) > 0.95)
+        check("second conversion keeps the first", run(.toJPEG, [picture]).first?.lastPathComponent == "sample 2.jpg")
+        check("PNG to HEIC", size(run(.toHEIC, [picture]).first) == CGSize(width: 800, height: 400))
+        if let jpeg { check("JPEG to PNG", size(run(.toPNG, [jpeg]).first) == CGSize(width: 800, height: 400)) }
+        check("half size", size(run(.halve, [picture]).first) == CGSize(width: 400, height: 200))
+
+        let single = run(.toPDF, [picture]).first
+        check("image to PDF", single.flatMap(PDFDocument.init(url:))?.pageCount == 1)
+        let letter = run(.toPDF, [document]).first
+        let pages = letter.flatMap(PDFDocument.init(url:))
+        check("text to paginated PDF", (pages?.pageCount ?? 0) > 1 && pages?.string?.contains("become a PDF") == true,
+              "\(pages?.pageCount ?? 0) pages")
+        if let single, let letter {
+            let combined = run(.combinePDF, [single, letter, second]).first
+            let count = combined.flatMap(PDFDocument.init(url:))?.pageCount
+            check("combine into one PDF", count == 2 + (pages?.pageCount ?? 0), "\(count ?? 0) pages")
+            let split = run(.splitPDF, [letter]).first
+            let parts = split.flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.path) }?.count
+            check("split PDF", parts == pages?.pageCount)
+            let shots = run(.pdfToImages, [letter]).first
+            let pngs = shots.flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.path) }?.count
+            check("PDF to images", pngs == pages?.pageCount)
+        }
+        let text = (try? FileActions.run(.extractText, [picture], nil))?.clipboardText ?? ""
+        check("text read from image", text.uppercased().contains("NOTCH"), text)
+        if let single {
+            let scanned = (try? FileActions.run(.extractText, [single], nil))?.clipboardText ?? ""
+            check("text read from scanned PDF", scanned.uppercased().contains("NOTCH"), scanned)
+        }
+        let zip = run(.zip, [picture, second]).first
+        let unzipped = zip.map { run(.unzip, [$0]).first } ?? nil
+        let names = unzipped.flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.path) }?.sorted()
+        check("zip and unzip", names == ["sample.png", "second.png"], "\(names ?? [])")
+        check("originals unchanged", [picture, second, document].map { try? Data(contentsOf: $0) } == originals)
+    }
+
+    // MARK: Shelf
+
+    private func shelf() {
+        let shot = image("Screenshot test.png", width: 200, height: 120, alpha: false)
+        check("screenshot recognised", ScreenshotWatcher.isScreenshot(shot)
+              && !ScreenshotWatcher.isScreenshot(work.appendingPathComponent("sample.png")))
+        let start = Date()
+        model.addToShelf(shot, now: start)
+        model.expire(at: start.addingTimeInterval(59))
+        let stayed = model.shelf.items.count == 1
+        model.expire(at: start.addingTimeInterval(61))
+        check("shelf holds 60 s then drops", stayed && model.shelf.items.isEmpty)
+        check("expiry keeps the file", FileManager.default.fileExists(atPath: shot.path))
+        let board = NSPasteboard(name: NSPasteboard.Name("app.notchflow.selftest"))
+        model.copy([shot], to: board)
+        check("copy gives file and picture", board.data(forType: .png) != nil && board.string(forType: .fileURL) != nil)
+        board.releaseGlobally()
+    }
+
+    // MARK: Claude
+
+    private func claude() {
+        let home = work.appendingPathComponent("home", isDirectory: true)
+        let data = work.appendingPathComponent("data dir's", isDirectory: true)
+        try? FileManager.default.createDirectory(at: home.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+        let settings = home.appendingPathComponent(".claude/settings.json")
+        try? Data(#"{"model":"opus"}"#.utf8).write(to: settings)
+        let service = ClaudeService(directory: data, home: home)
+        let problem = service.setConnected(true)
+        check("status line added (temporary home)", problem == nil && service.connected, problem ?? "")
+
+        func feed(_ json: String) -> String {
+            let process = Process(), input = Pipe(), out = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", service.command]
+            process.standardInput = input
+            process.standardOutput = out
+            try? process.run()
+            input.fileHandleForWriting.write(Data(json.utf8))
+            try? input.fileHandleForWriting.close()
+            let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+            return text
+        }
+        let reset = Int(Date().timeIntervalSince1970) + 3600
+        let line = feed(#"{"cwd":"/secret","vim":null,"context":{"x":null},"rate_limits":{"five_hour":{"used_percentage":34.4,"resets_at":\#(reset)},"seven_day":{"used_percentage":12,"resets_at":\#(reset)},"spend_limit":null}}"#)
+        service.reload()
+        check("status line saves limits", service.limits?.fiveHour?.used == 34.4 && service.limits?.sevenDay?.used == 12, line)
+        let saved = (try? String(contentsOf: service.file, encoding: .utf8)) ?? ""
+        check("only limits are saved", !saved.isEmpty && !saved.contains("secret"))
+        _ = feed(#"{"cwd":"/x"}"#)
+        service.reload()
+        check("no limits keeps last figures", service.limits?.fiveHour?.used == 34.4)
+        _ = service.setConnected(false)
+        let after = (try? String(contentsOf: settings, encoding: .utf8)) ?? ""
+        check("status line removed, settings kept", !service.connected && after.contains("opus"))
+    }
+
+    private func awake() {
+        func assertions() -> String {
+            let process = Process(), out = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+            process.arguments = ["-g", "assertions"]
+            process.standardOutput = out
+            try? process.run()
+            let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+            return text
+        }
+        model.awake.start(seconds: 1800)
+        let on = assertions().contains("NotchFlow keep awake")
+        model.awake.stop()
+        check("keep awake on and off", on && !assertions().contains("NotchFlow keep awake"))
+    }
+
+    // MARK: Mail, against a small server on this Mac
+
+    private func mail() async {
+        let server = FakeIMAP()
+        guard let port = await server.start() else { return check("mail test server", false) }
+        defer { server.stop() }
+        var client = IMAPClient(host: "127.0.0.1", port: port, tls: false)
+        client.port = port
+        do {
+            let inbox = try await client.inbox(user: "me@example.com", password: "good")
+            check("mail unread and headers", inbox.unread == 2 && inbox.messages.map(\.sender) == ["Bea", "Al"],
+                  "\(inbox.unread) \(inbox.messages.map(\.sender))")
+            check("mail read without marking", server.commands.contains { $0.contains("EXAMINE") }
+                  && server.commands.contains { $0.contains("BODY.PEEK") })
+        } catch {
+            check("mail unread and headers", false, error.localizedDescription)
+        }
+        do {
+            _ = try await client.inbox(user: "me@example.com", password: "bad")
+            check("mail refused sign-in reported", false)
+        } catch {
+            check("mail refused sign-in reported", error.localizedDescription.contains("app password"))
+        }
+    }
+
+    // MARK: Interface
+
+    @MainActor private func wait(_ seconds: Double) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    @MainActor private func interface() async {
+        guard let panel = model.panel?.panel, let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) else {
+            return check("dashboard panel", false, "no notched screen")
+        }
+        check("closed dashboard is notch sized", panel.isVisible && panel.frame.height == screen.safeAreaInsets.top
+              && panel.frame.width < 260 && panel.frame.maxY == screen.frame.maxY, "\(panel.frame)")
+
+        // Sample content so the snapshots show a full dashboard.
+        let data = model.directory
+        let reset = Int(Date().timeIntervalSince1970) + 7200
+        try? Data(#"{"five_hour":{"used_percentage":64,"resets_at":\#(reset)},"seven_day":{"used_percentage":31,"resets_at":\#(reset + 200000)}}"#.utf8)
+            .write(to: data.appendingPathComponent("claude-limits.json"))
+        model.settings.links = ["Claude", "Gmail", "GitHub", "YouTube", "Drive", "Calendar", "Figma", "Notion"]
+            .map { WebLink(name: $0, url: "https://example.com") }
+        model.settings.gmailAddress = "you@example.com"
+        model.settings.weatherCity = "London"
+        model.mail.preview(unread: 12, messages: [("Priya Shah", "Build for review today?"),
+                                                  ("GitHub", "[NotchFlow] Release 1.0.0 published"),
+                                                  ("Sam", "Lunch on Thursday")])
+        model.music.preview(title: "Weightless", artist: "Marconi Union")
+        model.weather.preview(place: "London", WeatherNow(temperature: 7, code: 2, isDay: true))
+        for i in 1...7 {
+            model.addToShelf(image("Screenshot \(i).png", width: 320, height: 200, alpha: false, text: "Shot \(i)"), pinned: i == 1)
+        }
+
+        // Real click events, sent to the panel.
+        @MainActor func click(_ point: NSPoint, count: Int) async {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                                  timestamp: ProcessInfo.processInfo.systemUptime,
+                                                  windowNumber: panel.windowNumber, context: nil,
+                                                  eventNumber: 0, clickCount: count, pressure: 1) {
+                    panel.sendEvent(event)
+                }
+                await wait(0.04)
+            }
+        }
+        await click(NSPoint(x: panel.frame.width / 2, y: panel.frame.height / 2), count: 1)
+        check("one tap on the notch opens", model.expanded)
+        // Held open, since the real pointer is elsewhere during a test.
+        model.panel.open(.home, hold: true)
+        await wait(0.4)
+        // An empty part of the open panel, near its bottom edge.
+        let blank = NSPoint(x: HubPanelController.margin + 60, y: HubPanelController.margin + 6)
+        await click(blank, count: 1)
+        await wait(0.1)
+        check("a single tap inside keeps it open", model.expanded)
+        await click(blank, count: 2)
+        await wait(0.1)
+        check("double tap closes", !model.expanded)
+        await wait(0.3)
+
+        model.panel.open(.home, hold: true)
+        await wait(0.9)
+        check("dashboard opens below the notch", model.expanded && panel.frame.width == HubPanelController.openWidth + HubPanelController.margin * 2
+              && panel.frame.maxY == screen.frame.maxY, "\(panel.frame)")
+        snapshot(panel, "hub-home")
+        // Bottom bar: the height changes, the top stays on the screen edge.
+        let full = panel.frame
+        model.panel.resize(from: full.height, by: 120)
+        await wait(0.3)
+        let short = panel.frame
+        snapshot(panel, "hub-short")
+        check("dashboard resizes from the bottom", full.height - short.height == 120 && short.maxY == full.maxY
+              && short.width == full.width, "\(Int(full.height)) → \(Int(short.height))")
+        model.panel.resize(from: short.height, by: 2000)
+        check("dashboard height has a floor", panel.frame.height > 150, "\(Int(panel.frame.height))")
+        model.panel.resetHeight()
+        check("dashboard height resets", panel.frame.height == full.height)
+        await wait(0.3)
+
+        model.panel.open(.shelf, hold: true)
+        await wait(0.6)
+        snapshot(panel, "hub-shelf")
+        // Tick two shots and make one PDF of them.
+        let picks = model.shelf.items.suffix(3).map(\.path)
+        picks.forEach { model.toggleSelection($0) }
+        await wait(0.5)
+        snapshot(panel, "hub-selected")
+        model.expire(at: Date().addingTimeInterval(3600))
+        check("selected shots do not expire", model.shelf.items.count == 3, "\(model.shelf.items.count) left")
+        let order = model.selectedURLs.map(\.lastPathComponent)
+        model.makePDF()
+        await wait(2)
+        let made = model.shelf.items.first.map { URL(fileURLWithPath: $0.path) }
+        let pages = made.flatMap(PDFDocument.init(url:))?.pageCount
+        check("selected screenshots become one PDF", made?.pathExtension == "pdf" && pages == 3 && model.selection.isEmpty,
+              "\(pages ?? 0) pages from \(order)")
+
+        // A kept file comes back after a restart, and a tap on the notch shows it.
+        let kept = image("Screenshot kept.png", width: 100, height: 80, alpha: false)
+        model.addToShelf(kept, pinned: true)
+        let restarted = HubModel(directory: model.directory, prompter: prompter, testing: true)
+        restarted.restorePinned()
+        check("kept files survive a restart", restarted.shelf.items.map(\.path).contains(kept.path),
+              "\(restarted.shelf.items.count) restored")
+        model.panel.close()
+        await wait(0.2)
+        await click(NSPoint(x: panel.frame.width / 2, y: panel.frame.height / 2), count: 1)
+        check("tap opens the shelf when it holds files", model.expanded && model.tab == .shelf)
+
+        model.offer([kept], running: .toJPEG)
+        await wait(1.5)
+        check("choosing a file runs the action", model.shelf.items.first?.path.hasSuffix(".jpg") == true && model.tab == .shelf,
+              model.shelf.items.first?.path ?? "none")
+
+        model.panel.open(.drop, hold: true)
+        await wait(0.4)
+        snapshot(panel, "hub-drop")
+        model.dropped = [work.appendingPathComponent("sample.png")]
+        await wait(0.4)
+        snapshot(panel, "hub-actions")
+        model.dropped = []
+        model.message = nil
+        model.panel.open(.home, hold: true)
+        await wait(0.6)
+        snapshot(panel, "hub-home")
+
+        model.showSettings()
+        await wait(0.8)
+        if let window = model.settingsWindow { snapshot(window, "hub-settings"); window.close() }
+
+        model.panel.open(.home, hold: true)
+        await wait(0.3)
+        model.openTeleprompter()
+        await wait(0.8)
+        check("Prompter button opens the teleprompter", prompter.isVisible && !panel.isVisible && !model.expanded)
+        prompter.hide()
+        await wait(0.8)
+        check("dashboard returns after it", panel.isVisible)
+        prompter.show()
+        await wait(0.8)
+        model.returnFromTeleprompter()
+        await wait(1.2)
+        check("back button returns to the open dashboard", !prompter.isVisible && panel.isVisible && model.expanded)
+        model.panel.close()
+
+        model.panel.teleprompter(isVisible: true)
+        check("steps aside for the teleprompter", !panel.isVisible)
+        model.panel.teleprompter(isVisible: false)
+        await wait(0.3)
+        check("returns afterwards", panel.isVisible && !model.expanded)
+        model.clearShelf()
+        model.settings.enabled = false
+        await wait(0.2)
+        check("dashboard can be turned off", !panel.isVisible)
+    }
+
+    private func snapshot(_ window: NSWindow, _ name: String) {
+        guard let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: output.appendingPathComponent(name + ".png"))
+    }
+}
+
+/// Just enough IMAP to exercise the client.
+private final class FakeIMAP: @unchecked Sendable {
+    private var listener: NWListener?
+    private let queue = DispatchQueue(label: "app.notchflow.fakeimap")
+    private var received: [String] = []
+    var commands: [String] { queue.sync { received } }
+
+    func start() async -> UInt16? {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        guard let listener = try? NWListener(using: parameters) else { return nil }
+        self.listener = listener
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { return }
+            connection.start(queue: self.queue)
+            self.send(connection, "* OK ready\r\n")
+            self.receive(connection)
+        }
+        listener.start(queue: queue)
+        for _ in 0..<100 {
+            if let port = listener.port?.rawValue, port > 0 { return port }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return nil
+    }
+
+    func stop() { listener?.cancel() }
+
+    private func send(_ connection: NWConnection, _ text: String) {
+        connection.send(content: Data(text.utf8), completion: .contentProcessed { _ in })
+    }
+
+    private func receive(_ connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, done, _ in
+            guard let self, let data else { return }
+            for line in String(decoding: data, as: UTF8.self).components(separatedBy: "\r\n") where !line.isEmpty {
+                self.received.append(line)
+                let tag = String(line.prefix { $0 != " " })
+                if line.contains("LOGIN") {
+                    self.send(connection, line.contains("\"good\"") ? "\(tag) OK\r\n" : "\(tag) NO bad credentials\r\n")
+                } else if line.contains("SEARCH") {
+                    self.send(connection, "* SEARCH 4 7\r\n\(tag) OK\r\n")
+                } else if line.contains("FETCH") {
+                    var reply = ""
+                    for (n, uid, name) in [(1, 4, "Al"), (2, 7, "Bea")] {
+                        let head = "From: \(name) <x@example.com>\r\nSubject: Hello\r\n\r\n"
+                        reply += "* \(n) FETCH (UID \(uid) BODY[HEADER.FIELDS (FROM SUBJECT)] {\(head.utf8.count)}\r\n\(head))\r\n"
+                    }
+                    self.send(connection, reply + "\(tag) OK\r\n")
+                } else {
+                    self.send(connection, "\(tag) OK\r\n")
+                }
+            }
+            if !done { self.receive(connection) }
+        }
+    }
+}

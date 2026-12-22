@@ -30,6 +30,8 @@ final class OverlayGeometry: ObservableObject {
     @Published var notchSize: CGSize = .zero
     @Published var placement: Placement = .notch
     @Published var resizable = false
+    /// The bottom edge can be dragged wherever the top is the fixed side.
+    @Published var heightResizable = false
     /// Height of the strip above the text: the notch itself, or a slim header elsewhere.
     @Published var headerHeight: CGFloat = 26
 }
@@ -106,6 +108,7 @@ final class OverlayController: NSObject, NSWindowDelegate {
         geometry.notchSize = notch?.size ?? .zero
         geometry.headerHeight = header
         geometry.resizable = profile.placement == .floating && !profile.locked
+        geometry.heightResizable = !profile.locked && ![.bottomLeft, .bottomCenter, .bottomRight].contains(profile.placement)
 
         applying = true
         if panel.frame != frame { panel.setFrame(frame, display: true) }
@@ -159,6 +162,29 @@ final class OverlayController: NSObject, NSWindowDelegate {
         model.displayProfile = profile
     }
 
+    /// Drag of the bottom edge: the top stays put and only the height changes.
+    func resizeHeight(from start: NSRect, by deltaY: CGFloat) {
+        var profile = model.displayProfile
+        let dock = Double(OverlayView.dockSpace)
+        // In notch placement the layout adds the notch height itself.
+        profile.height = max(Double(OverlayLayout.minSize.height),
+                             Double(start.height - deltaY - geometry.notchSize.height) - dock)
+        if profile.placement == .floating {
+            profile.floatingX = Double(start.minX)
+            profile.floatingY = Double(start.maxY) - profile.height - dock
+        }
+        model.displayProfile = profile
+        refresh()
+    }
+
+    /// Back to a height that fits the chosen number of lines.
+    func resetHeight() {
+        var profile = model.displayProfile
+        profile.height = 0
+        model.displayProfile = profile
+        refresh()
+    }
+
     /// Resize from the bottom-right handle, keeping the top-left corner fixed.
     func resize(from start: NSRect, by delta: CGSize) {
         var profile = model.displayProfile
@@ -170,6 +196,43 @@ final class OverlayController: NSObject, NSWindowDelegate {
         model.displayProfile = profile
         refresh()
     }
+}
+
+private struct BottomHandle: NSViewRepresentable {
+    let controller: OverlayController
+
+    final class Handle: NSView {
+        weak var controller: OverlayController?
+        private var start = NSRect.zero
+        private var mouse = NSPoint.zero
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeUpDown) }
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 { controller?.resetHeight() }
+            start = window?.frame ?? .zero
+            mouse = NSEvent.mouseLocation
+        }
+        override func mouseDragged(with event: NSEvent) {
+            controller?.resizeHeight(from: start, by: NSEvent.mouseLocation.y - mouse.y)
+        }
+        override func draw(_ dirtyRect: NSRect) {
+            NSColor.gray.setFill()
+            NSBezierPath(roundedRect: NSRect(x: bounds.midX - 22, y: 3, width: 44, height: 4),
+                         xRadius: 2, yRadius: 2).fill()
+        }
+    }
+
+    func makeNSView(context: Context) -> Handle {
+        let view = Handle()
+        view.controller = controller
+        view.toolTip = "Drag to change the height. Double-click to reset."
+        view.setAccessibilityElement(true)
+        view.setAccessibilityRole(.handle)
+        view.setAccessibilityLabel("Resize prompter height")
+        return view
+    }
+    func updateNSView(_ view: Handle, context: Context) {}
 }
 
 private struct ResizeHandle: NSViewRepresentable {
@@ -319,6 +382,12 @@ struct OverlayView: View {
                     .opacity(prompter.expanded ? 1 : 0)
                     .offset(y: prompter.expanded ? 0 : -6)
 
+                    if geometry.heightResizable && prompter.hovering {
+                        BottomHandle(controller: controller)
+                            .frame(width: 90, height: 14)
+                            .frame(width: body.width, height: body.height, alignment: .bottom)
+                    }
+
                     if geometry.resizable && prompter.hovering {
                         ResizeHandle(controller: controller)
                             .frame(width: 18, height: 18)
@@ -345,6 +414,11 @@ struct OverlayView: View {
         HStack(spacing: 0) {
             HStack(spacing: 6) {
                 if !model.settings.distractionFree {
+                    Button { model.showDashboard() } label: {
+                        Image(systemName: "house.fill").frame(width: 22, height: 20)
+                            .background(ink.opacity(0.1), in: Capsule()).contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain).help("Back to dashboard").accessibilityLabel("Back to dashboard")
                     if prompter.isPlaying && model.settings.mode != .automatic {
                         Image(systemName: prompter.speaking ? "waveform" : "mic.fill")
                             .foregroundStyle(prompter.speaking ? Color.green : ink.opacity(0.45))
@@ -382,12 +456,14 @@ struct OverlayView: View {
                 .lineLimit(2).padding(.horizontal, 12)
         } else if model.settings.showProgress && !model.settings.distractionFree {
             let fraction = min(1, max(0, prompter.progressFraction))
+            let hidden = geometry.heightResizable && prompter.hovering
             Capsule().fill(ink.opacity(0.14))
                 .frame(width: 96, height: 3)
                 .overlay(alignment: .leading) {
                     Capsule().fill(ink.opacity(0.7)).frame(width: max(3, 96 * fraction))
                 }
                 .frame(height: 12, alignment: .bottom)
+                .opacity(hidden ? 0 : 1)
                 .accessibilityElement()
                 .accessibilityLabel("Reading progress")
                 .accessibilityValue("\(Int(fraction * 100)) percent")
@@ -397,6 +473,9 @@ struct OverlayView: View {
     /// Floating toolbar under the panel, shown while the pointer is over the prompter.
     private var dock: some View {
         HStack(spacing: 4) {
+            button("house.fill", "Back to dashboard") { model.showDashboard() }
+            button("doc.text.fill", "Scripts") { model.openMainWindow(.scripts) }
+            separator
             button(prompter.isPlaying ? "pause.fill" : "play.fill", prompter.isPlaying ? "Pause" : "Start", lit: prompter.isPlaying) { prompter.toggle() }
             button("arrow.counterclockwise", "Restart") { prompter.restart() }
             button("backward.fill", "Move backward") { model.perform(.backward) }
