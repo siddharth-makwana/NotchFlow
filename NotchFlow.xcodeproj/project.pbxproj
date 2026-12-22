@@ -1,0 +1,67 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		A10000000000000000000001 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = NotchFlow.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000002 = {isa = PBXFileSystemSynchronizedRootGroup; path = Sources; sourceTree = "<group>"; };
+		A10000000000000000000003 = {isa = PBXFileSystemSynchronizedRootGroup; path = Resources; sourceTree = "<group>"; };
+		A10000000000000000000004 = {isa = PBXGroup; children = (A10000000000000000000002, A10000000000000000000003, A1000000000000000000000B, A10000000000000000000005); sourceTree = "<group>"; };
+		A10000000000000000000005 = {isa = PBXGroup; children = (A10000000000000000000001); name = Products; sourceTree = "<group>"; };
+		A1000000000000000000000B = {isa = PBXGroup; children = (A1000000000000000000000C, A1000000000000000000000D); path = Config; sourceTree = "<group>"; };
+		A1000000000000000000000C = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A1000000000000000000000D = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = NotchFlow.entitlements; sourceTree = "<group>"; };
+		A10000000000000000000006 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000007 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000008 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000009 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000013;
+			buildPhases = (A10000000000000000000006, A10000000000000000000007, A10000000000000000000008);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (A10000000000000000000002, A10000000000000000000003);
+			name = NotchFlow;
+			productName = NotchFlow;
+			productReference = A10000000000000000000001;
+			productType = "com.apple.product-type.application";
+		};
+		A1000000000000000000000A = {
+			isa = PBXProject;
+			attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2730; };
+			buildConfigurationList = A10000000000000000000010;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = A10000000000000000000004;
+			productRefGroup = A10000000000000000000005;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A10000000000000000000009);
+		};
+		A10000000000000000000011 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+			ARCHS = arm64; CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; SDKROOT = macosx; SWIFT_VERSION = 5.0;
+			ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; DEBUG_INFORMATION_FORMAT = dwarf; }; };
+		A10000000000000000000012 = {isa = XCBuildConfiguration; name = Release; buildSettings = {
+			ARCHS = arm64; CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; SDKROOT = macosx; SWIFT_VERSION = 5.0;
+			SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; DEAD_CODE_STRIPPING = YES; }; };
+		A10000000000000000000010 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000011, A10000000000000000000012); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A10000000000000000000014 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+			PRODUCT_NAME = NotchFlow; PRODUCT_BUNDLE_IDENTIFIER = app.notchflow.NotchFlow;
+			INFOPLIST_FILE = Config/Info.plist; GENERATE_INFOPLIST_FILE = NO;
+			CODE_SIGN_ENTITLEMENTS = Config/NotchFlow.entitlements; CODE_SIGN_STYLE = Manual; CODE_SIGN_IDENTITY = "-";
+			ENABLE_HARDENED_RUNTIME = YES; COMBINE_HIDPI_IMAGES = YES;
+			LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
+		}; };
+		A10000000000000000000015 = {isa = XCBuildConfiguration; name = Release; buildSettings = {
+			PRODUCT_NAME = NotchFlow; PRODUCT_BUNDLE_IDENTIFIER = app.notchflow.NotchFlow;
+			INFOPLIST_FILE = Config/Info.plist; GENERATE_INFOPLIST_FILE = NO;
+			CODE_SIGN_ENTITLEMENTS = Config/NotchFlow.entitlements; CODE_SIGN_STYLE = Manual; CODE_SIGN_IDENTITY = "-";
+			ENABLE_HARDENED_RUNTIME = YES; COMBINE_HIDPI_IMAGES = YES;
+			LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
+		}; };
+		A10000000000000000000013 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000014, A10000000000000000000015); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+	};
+	rootObject = A1000000000000000000000A;
+}
