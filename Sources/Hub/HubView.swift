@@ -105,7 +105,7 @@ struct HubView: View {
         }
         .frame(width: size.width - margin * 2, height: size.height - margin)
         .overlay(alignment: .bottom) {
-            HubResizeHandle(controller: controller).frame(width: 120, height: 16)
+            HubResizeHandle(controller: controller).frame(width: 260, height: 18)
         }
         .clipped()
         .contentShape(shape)

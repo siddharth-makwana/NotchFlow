@@ -82,7 +82,7 @@ final class HubPanelController: ObservableObject {
         if open {
             width = min(Self.openWidth, screen.frame.width - 80) + Self.margin * 2
             let header = rect?.height ?? 26
-            let body = HubSettings.clampHeight(model.settings.panelHeight, available: screen.frame.height - header - 100)
+            let body = bodyHeight(wanted: storedHeight, available: screen.frame.height - header - 100)
             height = header + CGFloat(body) + Self.margin
         } else {
             // Grows a little to show how many screenshots are waiting.
@@ -163,17 +163,33 @@ final class HubPanelController: ObservableObject {
         watch = timer
     }
 
+    private var storedHeight: Double {
+        model.tab == .assistant ? model.settings.assistantHeight : model.settings.panelHeight
+    }
+
+    private func bodyHeight(wanted: Double, available: Double) -> Double {
+        HubSettings.clampHeight(wanted, available: available,
+                                minimum: model.tab == .assistant ? HubSettings.minimumAssistantHeight : 210)
+    }
+
+    private func store(height: Double) {
+        if model.tab == .assistant {
+            model.settings.assistantHeight = height
+        } else {
+            model.settings.panelHeight = height
+        }
+        place()
+    }
+
     /// Drag of the bottom edge: the top stays on the screen edge and only the height changes.
     func resize(from start: CGFloat, by deltaY: CGFloat) {
         let header = hasNotch ? notch.height : 26
         let available = (screen?.frame.height ?? 900) - header - 100
-        model.settings.panelHeight = HubSettings.clampHeight(Double(start - deltaY - header - Self.margin), available: available)
-        place()
+        store(height: bodyHeight(wanted: Double(start - deltaY - header - Self.margin), available: available))
     }
 
     func resetHeight() {
-        model.settings.panelHeight = HubSettings.defaultPanelHeight
-        place()
+        store(height: HubSettings.defaultPanelHeight)
     }
 
     private func watchPointer() {
@@ -220,12 +236,16 @@ struct HubResizeHandle: NSViewRepresentable {
             if event.clickCount == 2 { controller?.resetHeight() }
             controller?.resizing = true
             start = window?.frame.height ?? 0
-            mouse = NSEvent.mouseLocation
+            mouse = screenPoint(event)
         }
         override func mouseDragged(with event: NSEvent) {
-            controller?.resize(from: start, by: NSEvent.mouseLocation.y - mouse.y)
+            controller?.resize(from: start, by: screenPoint(event).y - mouse.y)
         }
         override func mouseUp(with event: NSEvent) { controller?.resizing = false }
+        /// The window grows downward during the drag, so compare positions on the screen.
+        private func screenPoint(_ event: NSEvent) -> NSPoint {
+            window?.convertPoint(toScreen: event.locationInWindow) ?? .zero
+        }
         override func draw(_ dirtyRect: NSRect) {
             NSColor(white: 1, alpha: 0.35).setFill()
             NSBezierPath(roundedRect: NSRect(x: bounds.midX - 22, y: 5, width: 44, height: 4),

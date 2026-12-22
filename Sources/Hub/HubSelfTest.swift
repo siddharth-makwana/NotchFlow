@@ -94,6 +94,22 @@ final class HubSelfTest {
         check("local model answers", service.answer.contains("Paris"), service.answer)
     }
 
+    /// Presses the resize bar and drags it `distance` points up (negative is down).
+    @MainActor private func dragBar(of panel: NSPanel, by distance: CGFloat) {
+        let from = NSPoint(x: panel.frame.width / 2, y: HubPanelController.margin + 8)
+        let top = panel.frame.maxY
+        let start = panel.convertPoint(toScreen: from).y
+        func send(_ type: NSEvent.EventType, screenY: CGFloat) {
+            let location = NSPoint(x: from.x, y: screenY - (top - panel.frame.height))
+            guard let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            panel.sendEvent(event)
+        }
+        send(.leftMouseDown, screenY: start)
+        send(.leftMouseDragged, screenY: start + distance)
+        send(.leftMouseUp, screenY: start + distance)
+    }
+
     @MainActor func run() async {
         await assistant()
         await liveWeather()
@@ -365,6 +381,24 @@ final class HubSelfTest {
         model.panel.resetHeight()
         check("dashboard height resets", panel.frame.height == full.height)
         await wait(0.3)
+
+        // The AI screen, with real drag events on the bar.
+        model.panel.open(.assistant, hold: true)
+        await wait(0.5)
+        let tall = panel.frame
+        dragBar(of: panel, by: 500)
+        await wait(0.4)
+        check("AI screen shrinks by dragging", panel.frame.height < tall.height - 150 && panel.frame.maxY == tall.maxY,
+              "\(Int(tall.height)) → \(Int(panel.frame.height))")
+        snapshot(panel, "hub-ai-short")
+        let small = panel.frame.height
+        dragBar(of: panel, by: -100)
+        await wait(0.4)
+        check("AI screen grows by dragging", panel.frame.height == small + 100, "\(Int(small)) → \(Int(panel.frame.height))")
+        model.panel.resetHeight()
+        model.tab = .home
+        await wait(0.3)
+        check("other screens keep their own height", panel.frame.height == full.height)
 
         model.panel.open(.shelf, hold: true)
         await wait(0.6)

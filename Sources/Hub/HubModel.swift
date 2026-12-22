@@ -52,6 +52,10 @@ final class HubModel: ObservableObject {
         assistant.$listening.removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.panel?.place() }
             .store(in: &observers)
+        // Each screen may have its own height.
+        $tab.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.panel?.place() }
+            .store(in: &observers)
         prompter.$isVisible.removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.panel?.teleprompter(isVisible: $0) }
             .store(in: &observers)

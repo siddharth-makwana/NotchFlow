@@ -36,9 +36,12 @@ public struct HubSettings: Codable, Equatable {
     public var fahrenheit = false
     public var showMusic = true
     public var panelHeight: Double = Self.defaultPanelHeight
+    /// AI NotchFlow keeps its own height and can be much shorter: an answer needs little room.
+    public var assistantHeight: Double = Self.defaultPanelHeight
+    public static let minimumAssistantHeight: Double = 120
     public static let defaultPanelHeight: Double = 334
-    public static func clampHeight(_ height: Double, available: Double) -> Double {
-        min(max(height, 210), max(210, available))
+    public static func clampHeight(_ height: Double, available: Double, minimum: Double = 210) -> Double {
+        min(max(height, minimum), max(minimum, available))
     }
     public init() {}
 
