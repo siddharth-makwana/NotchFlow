@@ -1,3 +1,4 @@
+import ServiceManagement
 import SwiftUI
 
 struct HubSettingsView: View {
@@ -10,9 +11,27 @@ struct HubSettingsView: View {
     @State private var mailNote: String?
     @State private var claudeNote: String?
     @State private var confirmClaude = false
+    @State private var atLogin = SMAppService.mainApp.status == .enabled
+
+    private func setLogin(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            NSSound.beep()
+        }
+        atLogin = SMAppService.mainApp.status == .enabled
+    }
 
     var body: some View {
         Form {
+            SwiftUI.Section("NotchFlow") {
+                Toggle("Open when you log in", isOn: Binding(get: { atLogin }, set: setLogin))
+                HStack {
+                    Button("Scripts and teleprompter settings…") { model.openScripts() }
+                    Spacer()
+                    Button("Quit NotchFlow") { NSApp.terminate(nil) }
+                }
+            }
             SwiftUI.Section("Dashboard") {
                 Toggle("Show the notch dashboard", isOn: $model.settings.enabled)
                 Toggle("Also open when the pointer rests on the notch", isOn: $model.settings.openOnHover)

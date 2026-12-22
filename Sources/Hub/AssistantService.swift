@@ -2,7 +2,7 @@ import AppKit
 import ScreenCaptureKit
 import Speech
 
-/// AI NotchFlow: listens to what the Mac is playing, writes it down with on-device speech
+/// AI NotchFlow: listens to what the Mac is playing and to your microphone, writes it down with on-device speech
 /// recognition and asks a model running in Ollama on this Mac. Nothing is recorded or saved,
 /// and nothing leaves the computer. Off until switched on, every time.
 final class AssistantService: NSObject, ObservableObject, SCStreamOutput, SCStreamDelegate {
@@ -15,28 +15,43 @@ final class AssistantService: NSObject, ObservableObject, SCStreamOutput, SCStre
     @Published private(set) var model: String?
     /// True when macOS still needs to be told to allow audio capture.
     @Published private(set) var needsPermission = false
+    /// Whether the last words heard were yours.
+    @Published private(set) var heardMe = false
+    @Published private(set) var hearingMe = false
+    private var theyLastSpoke = Date.distantPast
+    /// Your microphone is included unless you switch it off.
+    @Published var hearsMe = UserDefaults.standard.object(forKey: "assistantHearsMe") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(hearsMe, forKey: "assistantHearsMe")
+            Task { @MainActor in if self.listening { self.hearsMe ? self.startMicrophone() : self.mic.stop() } }
+        }
+    }
 
     static let server = URL(string: "http://127.0.0.1:11434")!
 
     private let queue = DispatchQueue(label: "app.notchflow.assistant")
     // Touched only on `queue`.
-    private var recognizer: SFSpeechRecognizer?
-    private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var task: SFSpeechRecognitionTask?
-    private var pause: DispatchWorkItem?
-    private var latest = ""
-    private var generation = 0
-    private var failures = 0
+    private var theirCutter = Utterances()
+    // Touched only on the microphone's queue.
+    private var myCutter = Utterances()
     // Touched only on the main thread.
     private var stream: SCStream?
     private var reply: Task<Void, Never>?
     private var history: [(String, String)] = []
+    private let mic = SpeechInput()
+    private let transcriber = Transcriber()
+    private var language = "en-US"
+    private var theirs = ""
+    /// Things you said that needed no answer, sent along with the next question.
+    private var context: [String] = []
     private var session = 0
 
     // MARK: Switching on and off
 
     @MainActor func start(language: String) {
-        guard !listening, !starting else { return }
+        // The self-test runs from a shell, where macOS would kill it for asking.
+        guard !listening, !starting, !CommandLine.arguments.contains("--selftest") else { return }
+        self.language = language
         problem = nil
         needsPermission = false
         guard CGPreflightScreenCaptureAccess() else {
@@ -67,11 +82,14 @@ final class AssistantService: NSObject, ObservableObject, SCStreamOutput, SCStre
                                       configuration: configuration, delegate: self)
                 try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
                 try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-                queue.async { self.failures = 0; self.beginRequest() }
+                queue.async { self.theirCutter = Utterances() }
+                transcriber.onText = { [weak self] speaker, text in MainActor.assumeIsolated { self?.transcribed(text, from: speaker) } }
+                transcriber.onFailure = { [weak self] message in MainActor.assumeIsolated { self?.fail(message) } }
                 try await stream.startCapture()
                 guard current == session else { try? await stream.stopCapture(); return }
                 self.stream = stream
                 listening = true
+                if hearsMe { startMicrophone() }
             } catch {
                 if current == session { fail(error.localizedDescription) }
             }
@@ -86,23 +104,21 @@ final class AssistantService: NSObject, ObservableObject, SCStreamOutput, SCStre
         thinking = false
         reply?.cancel()
         reply = nil
+        mic.stop()
+        transcriber.stop()
+        theirs = ""
+        theyLastSpoke = .distantPast
+        hearingMe = false
         let stream = stream
         self.stream = nil
         Task { try? await stream?.stopCapture() }
-        queue.async { [self] in
-            generation += 1
-            pause?.cancel()
-            task?.cancel()
-            task = nil
-            request = nil
-            latest = ""
-        }
     }
 
     @MainActor func clear() {
         heard = ""
         answer = ""
         history = []
+        context = []
     }
 
     @MainActor private func fail(_ text: String) {
@@ -120,7 +136,7 @@ final class AssistantService: NSObject, ObservableObject, SCStreamOutput, SCStre
               recognizer.supportsOnDeviceRecognition else {
             throw DocumentIO.Failure("On-device speech is not installed for \(language). Add it under Keyboard → Dictation.")
         }
-        queue.sync { self.recognizer = recognizer }
+        transcriber.start(recognizer)
         model = try await Self.readyModel()
     }
 
@@ -155,96 +171,92 @@ final class AssistantService: NSObject, ObservableObject, SCStreamOutput, SCStre
     /// Lets the self-test ask a question without starting audio capture.
     @MainActor func useModelForTesting(_ name: String?) { model = name }
 
+    // MARK: Your microphone
+
+    @MainActor private func startMicrophone() {
+        let current = session
+        SpeechInput.requestAccess(speechToo: true) { [weak self] refused in
+            guard let self, current == self.session, self.listening, self.hearsMe else { return }
+            if let refused { self.problem = refused; return }
+            self.mic.onError = { [weak self] message in self?.problem = message }
+            self.mic.onSamples = { [weak self] samples in
+                guard let self else { return }
+                let sentence = self.myCutter.add(samples)
+                let speaking = self.myCutter.isSpeaking
+                DispatchQueue.main.async {
+                    guard self.listening else { return }
+                    if self.hearingMe != speaking { self.hearingMe = speaking }
+                    if let sentence { self.transcriber.add(sentence, from: .me) }
+                }
+            }
+            self.mic.start(SpeechInput.Options(deviceID: ""))
+        }
+    }
+
     // MARK: Audio to text
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        if type == .audio { request?.appendAudioSampleBuffer(sampleBuffer) }
+        guard type == .audio else { return }
+        var samples: [Float] = []
+        try? sampleBuffer.withAudioBufferList { list, _ in
+            if let data = list.first?.mData?.assumingMemoryBound(to: Float.self) {
+                samples = Array(UnsafeBufferPointer(start: data, count: sampleBuffer.numSamples))
+            }
+        }
+        guard let sentence = theirCutter.add(samples) else { return }
+        DispatchQueue.main.async { if self.listening { self.transcriber.add(sentence, from: .them) } }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         DispatchQueue.main.async { if self.listening { self.fail("Listening stopped: \(error.localizedDescription)") } }
     }
 
-    private func beginRequest() {
-        guard let recognizer else { return }
-        generation += 1
-        let current = generation
-        task?.cancel()
-        latest = ""
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.requiresOnDeviceRecognition = true
-        request.shouldReportPartialResults = true
-        request.addsPunctuation = true
-        self.request = request
-        let started = Date()
-        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            guard let self else { return }
-            self.queue.async {
-                guard current == self.generation else { return }
-                if let result {
-                    self.failures = 0
-                    self.latest = result.bestTranscription.formattedString
-                    let text = self.latest
-                    DispatchQueue.main.async { if self.listening { self.heard = text } }
-                    self.waitForPause()
-                }
-                if result?.isFinal == true {
-                    self.finishUtterance()
-                } else if error != nil {
-                    // Silence also ends a request; only repeated instant failures are a fault.
-                    self.failures = Date().timeIntervalSince(started) < 1 ? self.failures + 1 : 0
-                    if self.failures > 5 {
-                        DispatchQueue.main.async { self.fail("Speech recognition keeps failing. Check Keyboard → Dictation.") }
-                    } else if self.latest.isEmpty {
-                        self.queue.asyncAfter(deadline: .now() + 0.5) { if current == self.generation { self.beginRequest() } }
-                    } else {
-                        self.finishUtterance()
-                    }
-                }
-            }
+    @MainActor private func transcribed(_ text: String, from speaker: Transcriber.Speaker) {
+        guard listening else { return }
+        if speaker == .them {
+            theirs = text
+            theyLastSpoke = Date()
+        } else if AssistantText.isEcho(text, of: theirs) || AssistantText.isEcho(text, of: answer) {
+            return   // the speakers, or you reading the suggestion out
         }
-    }
-
-    /// A moment of silence means the sentence is over.
-    private func waitForPause() {
-        pause?.cancel()
-        let current = generation
-        let work = DispatchWorkItem { [weak self] in
-            if let self, current == self.generation { self.finishUtterance() }
+        heard = text
+        heardMe = speaker == .me
+        if speaker == .them {
+            if AssistantText.worthAnswering(text) { ask(text) }
+        } else if AssistantText.answersMe(text, othersTalking: Date().timeIntervalSince(theyLastSpoke) < 60) {
+            ask(text, fromMe: true)
+        } else {
+            context = Array((context + [text]).suffix(4))
         }
-        pause = work
-        queue.asyncAfter(deadline: .now() + 1.4, execute: work)
-    }
-
-    private func finishUtterance() {
-        pause?.cancel()
-        let text = latest
-        beginRequest()
-        guard AssistantText.worthAnswering(text) else { return }
-        DispatchQueue.main.async { if self.listening { self.ask(text) } }
     }
 
     // MARK: The local model
 
-    @MainActor func ask(_ question: String) {
+    @MainActor func ask(_ question: String, fromMe: Bool = false) {
         guard let model else { return }
         reply?.cancel()
         heard = question
+        heardMe = fromMe
         thinking = true
+        let said = context.map { "I said: \($0)\n" }.joined()
+        context = []
+        let line = said + (fromMe ? "I am asking you: " : "They said: ") + question
         let past = history.suffix(3)
         reply = Task { @MainActor in
             var draft = ""
             do {
                 var messages = [["role": "system", "content": """
-                You help the user during a live conversation. You are given what another person just said. \
-                Reply with what the user could say back: at most four short sentences, plain text, no preamble. \
-                Never invent facts about the user. If nothing needs a reply, answer exactly SKIP.
+                You write the words the user says next in a live conversation. Lines start with who spoke. \
+                When they ask the user something, give the user's answer to it, in the first person, ready to read \
+                aloud. When the user is asking you, answer them directly. At most three short sentences of plain \
+                text. No preamble such as "You could say", and do not answer a question with a question. \
+                Never invent names, employers or numbers about the user. \(fromMe ? "The user is asking you now: always answer." : "If nothing needs a reply, answer exactly SKIP.")
                 """]]
                 for (asked, said) in past {
                     messages.append(["role": "user", "content": asked])
                     messages.append(["role": "assistant", "content": said])
                 }
-                messages.append(["role": "user", "content": question])
+                messages.append(["role": "user", "content": line])
                 var request = URLRequest(url: Self.server.appendingPathComponent("api/chat"))
                 request.httpMethod = "POST"
                 request.timeoutInterval = 60
@@ -258,7 +270,7 @@ final class AssistantService: NSObject, ObservableObject, SCStreamOutput, SCStre
                     if let text = AssistantText.display(draft) { answer = text }
                     if token.done { break }
                 }
-                if let text = AssistantText.display(draft) { history.append((question, text)) }
+                if let text = AssistantText.display(draft) { history.append((line, text)) }
                 problem = nil
             } catch {
                 if Task.isCancelled { return }

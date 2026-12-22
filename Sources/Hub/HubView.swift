@@ -53,67 +53,75 @@ struct HubView: View {
     }
 
     private func open(_ size: CGSize) -> some View {
-        let shape = UnevenRoundedRectangle(bottomLeadingRadius: Style.shellRadius, bottomTrailingRadius: Style.shellRadius,
-                                           style: .continuous)
+        let shape = NotchShape(shoulder: GlassShell.shoulder, radius: GlassShell.radius)
         let header = controller.hasNotch ? controller.notch.height : 26
         let margin = HubPanelController.margin
+        let width = size.width - margin * 2
+        let height = max(0, size.height - margin - HubPanelController.tabsHeight)
+        let inset = GlassShell.shoulder + 12
         return VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                HStack(spacing: 2) {
-                    tabButton(.home, "house.fill", "Dashboard")
-                    tabButton(.shelf, "photo.stack.fill", "Screenshots")
-                    tabButton(.drop, "tray.and.arrow.down.fill", "Actions")
-                    if let message = model.message {
-                        Text(message).font(.system(size: 10)).foregroundStyle(.yellow).lineLimit(1).padding(.leading, 4)
-                    }
-                    Spacer(minLength: 0)
-                }
-                // Nothing may sit behind the camera.
-                Color.clear.frame(width: controller.notch.width + 16)
-                HStack(spacing: 8) {
-                    Spacer(minLength: 0)
-                    Button { model.openTeleprompter() } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "text.alignleft").font(.system(size: 11, weight: .semibold))
-                            Text("Prompter").font(.system(size: 11, weight: .semibold)).fixedSize()
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        if let message = model.message {
+                            Text(message).font(.system(size: 10)).foregroundStyle(.yellow).lineLimit(1)
                         }
-                        .padding(.horizontal, 9)
-                        .frame(height: 24)
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(HoverStyle(shape: Capsule(), rest: 0.14))
-                    .help("Open the teleprompter").accessibilityLabel("Open the teleprompter")
-                    tabButton(.assistant, "sparkles", "AI NotchFlow", alwaysLabelled: true)
-                    HubStatus(model: model, weather: model.weather, awake: model.awake)
-                    iconButton("gearshape.fill", "Dashboard settings") { controller.close(); model.showSettings() }
-                    iconButton("chevron.up", "Close") { controller.close() }
+                    // Nothing may sit behind the camera.
+                    Color.clear.frame(width: controller.notch.width + 16)
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        HubStatus(model: model, weather: model.weather, awake: model.awake)
+                        iconButton("gearshape.fill", "Dashboard settings") { controller.close(); model.showSettings() }
+                    }
                 }
-            }
-            .frame(height: header)
-            .padding(.horizontal, 14)
-            Group {
-                switch model.tab {
-                case .home: HomeTab(model: model)
-                case .shelf: ShelfTab(model: model, controller: controller)
-                case .drop: DropTab(model: model)
-                case .assistant: AssistantTab(assistant: model.assistant) { model.assistant.start(language: model.speechLanguage) }
+                .frame(height: header)
+                Group {
+                    switch model.tab {
+                    case .home: HomeTab(model: model)
+                    case .shelf: ShelfTab(model: model, controller: controller)
+                    case .drop: DropTab(model: model)
+                    case .widgets: WidgetsTab(model: model)
+                    case .assistant: AssistantTab(assistant: model.assistant) { model.assistant.start(language: model.speechLanguage) }
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.top, 10)
+                .padding(.bottom, 18)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .padding(.bottom, 18)
+            .padding(.horizontal, inset)
+            .frame(width: width, height: height)
+            .overlay(alignment: .bottom) {
+                HubResizeHandle(controller: controller).frame(width: 260, height: 18)
+            }
+            .clipped()
+            .contentShape(shape)
+            .background(GlassShell(header: header, height: height))
+            .clipShape(shape)
+            tabs.frame(height: HubPanelController.tabsHeight)
         }
-        .frame(width: size.width - margin * 2, height: size.height - margin)
-        .overlay(alignment: .bottom) {
-            HubResizeHandle(controller: controller).frame(width: 260, height: 18)
-        }
-        .clipped()
-        .contentShape(shape)
-        .background(.black, in: shape)
-        .clipShape(shape)
-        .background(shape.fill(.black).shadow(color: .black.opacity(0.45), radius: 16, y: 10))
         .frame(width: size.width, height: size.height, alignment: .top)
         .foregroundStyle(ink)
+    }
+
+    /// The tabs float in their own pill under the panel.
+    private var tabs: some View {
+        HStack(spacing: 2) {
+            tabButton(.home, "house.fill", "Home")
+            tabButton(.shelf, "photo.stack.fill", "Screenshots")
+            tabButton(.drop, "tray.fill", "Actions")
+            tabButton(.widgets, "square.grid.2x2.fill", "Widgets")
+            Button { model.openTeleprompter() } label: {
+                Image(systemName: "text.alignleft").font(.system(size: 12, weight: .semibold)).frame(width: 34, height: 26)
+            }
+            .buttonStyle(HoverStyle(shape: Capsule()))
+            .help("Open the teleprompter").accessibilityLabel("Open the teleprompter")
+            tabButton(.assistant, "sparkles", "AI NotchFlow", alwaysLabelled: true)
+        }
+        .padding(4)
+        .background(.black.opacity(0.75), in: Capsule())
+        .overlay(Capsule().stroke(.white.opacity(0.12)))
     }
 
     private func tabButton(_ tab: HubTab, _ icon: String, _ label: String, alwaysLabelled: Bool = false) -> some View {
@@ -121,13 +129,13 @@ struct HubView: View {
         return Button { model.tab = tab } label: {
             HStack(spacing: 6) {
                 Image(systemName: icon).font(.system(size: 12, weight: .semibold))
-                if selected || alwaysLabelled { Text(label).font(.system(size: 11, weight: .semibold)).fixedSize() }
+                if alwaysLabelled { Text(label).font(.system(size: 11, weight: .semibold)).fixedSize() }
             }
-            .foregroundStyle(selected ? .black : .white)
+            .foregroundStyle(.white)
             .padding(.horizontal, 10)
-            .frame(height: 24)
+            .frame(height: 26)
         }
-        .buttonStyle(HoverStyle(shape: Capsule(), rest: alwaysLabelled ? 0.14 : 0, selected: selected))
+        .buttonStyle(HoverStyle(shape: Capsule(), rest: selected ? 0.22 : 0))
         .help(label).accessibilityLabel(label)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -169,7 +177,7 @@ private struct HubStatus: View {
     }
 }
 
-private struct HomeTab: View {
+private struct WidgetsTab: View {
     @ObservedObject var model: HubModel
 
     var body: some View {
@@ -183,7 +191,6 @@ private struct HomeTab: View {
             }
             .frame(height: 174)
             HStack(spacing: Style.gap) {
-                MusicCard(model: model, music: model.music)
                 WeatherCard(model: model, weather: model.weather)
                 AwakeCard(awake: model.awake)
             }
@@ -336,38 +343,6 @@ private struct MailCard: View {
             .padding(.vertical, 3)
         }
         .buttonStyle(HoverStyle(shape: RoundedRectangle(cornerRadius: 8, style: .continuous)))
-    }
-}
-
-private struct MusicCard: View {
-    @ObservedObject var model: HubModel
-    @ObservedObject var music: MusicService
-
-    var body: some View {
-        Card(title: "Music", icon: "music.note", tint: .pink) {
-            if !model.settings.showMusic {
-                Hint("Turned off.")
-            } else if let track = music.track {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(track.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                    Text(track.artist).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                }
-                HStack(spacing: 12) {
-                    control("backward.fill", "Previous track", "previous track")
-                    control(track.playing ? "pause.fill" : "play.fill", "Play or pause", "playpause")
-                    control("forward.fill", "Next track", "next track")
-                }
-                .frame(maxWidth: .infinity)
-            } else {
-                Hint(music.problem ?? "Nothing playing in Spotify or Music.")
-            }
-        }
-    }
-
-    private func control(_ icon: String, _ label: String, _ command: String) -> some View {
-        Button { music.send(command) } label: { Image(systemName: icon).font(.system(size: 14)).frame(width: 32, height: 26) }
-            .buttonStyle(HoverStyle(shape: Capsule()))
-            .help(label).accessibilityLabel(label)
     }
 }
 

@@ -3,7 +3,7 @@ import Combine
 import SwiftUI
 
 enum HubTab: String, CaseIterable {
-    case home, shelf, drop, assistant
+    case home, shelf, drop, widgets, assistant
 }
 
 /// The notch dashboard. Independent of the teleprompter; it only steps aside while that is on screen.
@@ -21,6 +21,7 @@ final class HubModel: ObservableObject {
     let directory: URL
     let store: FileStore
     let awake = KeepAwake()
+    let calendar = CalendarService()
     let assistant = AssistantService()
     let weather = WeatherService()
     let music = MusicService()
@@ -34,8 +35,8 @@ final class HubModel: ObservableObject {
     private var expiry: Timer?
     private var mailTimer: Timer?
     private var observers: Set<AnyCancellable> = []
-    private var statusItem: NSStatusItem?
-    private var menuTarget: HubMenu?
+    var openScripts: () -> Void = {}
+    var onEnabledChange: () -> Void = {}
     private var window: NSWindow?
 
     var shelfFolder: URL { directory.appendingPathComponent("Shelf", isDirectory: true) }
@@ -65,7 +66,6 @@ final class HubModel: ObservableObject {
         panel = HubPanelController(model: self)
         try? FileManager.default.createDirectory(at: shelfFolder, withIntermediateDirectories: true)
         restorePinned()
-        buildStatusItem()
         applyEnabled()
     }
 
@@ -105,7 +105,7 @@ final class HubModel: ObservableObject {
     }
 
     private func applyEnabled() {
-        statusItem?.isVisible = true
+        onEnabledChange()
         applyWatcher()
         mailTimer?.invalidate()
         if settings.enabled {
@@ -142,6 +142,7 @@ final class HubModel: ObservableObject {
 
     /// Called when the dashboard opens; each source limits how often it really fetches.
     func refresh() {
+        calendar.refresh()
         claude.reload()
         guard !testing else { return }
         weather.refresh(city: settings.weatherCity, fahrenheit: settings.fahrenheit)
@@ -326,23 +327,7 @@ final class HubModel: ObservableObject {
         }
     }
 
-    // MARK: Menu bar and settings
-
-    private func buildStatusItem() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "NotchFlow Dashboard")
-        let menu = NSMenu()
-        let target = HubMenu(self)
-        for (title, action) in [("Open Dashboard", #selector(HubMenu.open)), ("Screenshot Shelf", #selector(HubMenu.shelf)),
-                                ("Dashboard Settings…", #selector(HubMenu.settings))] {
-            let entry = NSMenuItem(title: title, action: action, keyEquivalent: "")
-            entry.target = target
-            menu.addItem(entry)
-        }
-        item.menu = menu
-        menuTarget = target
-        statusItem = item
-    }
+    // MARK: Settings
 
     func showSettings() {
         if window == nil {
@@ -360,12 +345,4 @@ final class HubModel: ObservableObject {
     }
 
     var settingsWindow: NSWindow? { window }
-}
-
-private final class HubMenu: NSObject {
-    private unowned let model: HubModel
-    init(_ model: HubModel) { self.model = model }
-    @objc func open() { model.panel.open(.home, hold: true) }
-    @objc func shelf() { model.panel.open(.shelf, hold: true) }
-    @objc func settings() { model.showSettings() }
 }

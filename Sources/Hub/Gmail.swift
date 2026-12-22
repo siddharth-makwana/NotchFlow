@@ -168,6 +168,9 @@ final class MailService: ObservableObject {
     private let testing: Bool
     private var busy = false
     private var fetched = Date.distantPast
+    /// Read from the Keychain once per launch: every read can put a password prompt on screen.
+    private var secret: (account: String, password: String)?
+    private var refused = false
 
     init(testing: Bool) { self.testing = testing }
 
@@ -179,14 +182,12 @@ final class MailService: ObservableObject {
 
     func reset() {
         unread = nil; messages = []; problem = nil; fetched = .distantPast
+        secret = nil; refused = false
     }
 
     func refresh(address: String) {
         guard !testing, !busy, Date().timeIntervalSince(fetched) > 30 else { return }
-        guard let password = Keychain.password(account: address) else {
-            problem = "No app password saved. Add it in Dashboard Settings."
-            return
-        }
+        guard let password = password(for: address) else { return }
         busy = true
         fetched = Date()
         Task { @MainActor in
@@ -200,6 +201,20 @@ final class MailService: ObservableObject {
             }
             busy = false
         }
+    }
+
+    private func password(for address: String) -> String? {
+        if let secret, secret.account == address { return secret.password }
+        guard !refused else { return nil }
+        guard let password = Keychain.password(account: address) else {
+            refused = true
+            problem = "The Gmail password could not be read. Quit and reopen to try again, or reconnect in Dashboard Settings."
+            return nil
+        }
+        secret = (address, password)
+        // Saving it again makes this build the item's owner, so the next launch is not asked.
+        _ = Keychain.save(password, account: address)
+        return password
     }
 
     static func link(to message: MailSummary, account: String) -> URL {

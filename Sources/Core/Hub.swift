@@ -22,6 +22,8 @@ public struct WebLink: Codable, Equatable, Identifiable {
 
 public struct HubSettings: Codable, Equatable {
     public var enabled = true
+    /// Set after "open at login" has been switched on once, so a later "off" is respected.
+    public var loginItemSet = false
     public var openOnHover = false
     public var links: [WebLink] = [
         WebLink(name: "Claude", url: "https://claude.ai"),

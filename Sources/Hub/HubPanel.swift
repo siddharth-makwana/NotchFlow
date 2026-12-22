@@ -30,6 +30,8 @@ final class HubPanelController: ObservableObject {
     static let lingerSeconds: TimeInterval = 10
     /// Clear space around the open shell for its shadow.
     static let margin: CGFloat = 30
+    /// Room under the shell for the floating tabs.
+    static let tabsHeight: CGFloat = 46
 
     @Published private(set) var notch = CGSize(width: 180, height: 4)
     private(set) var hasNotch = false
@@ -82,8 +84,8 @@ final class HubPanelController: ObservableObject {
         if open {
             width = min(Self.openWidth, screen.frame.width - 80) + Self.margin * 2
             let header = rect?.height ?? 26
-            let body = bodyHeight(wanted: storedHeight, available: screen.frame.height - header - 100)
-            height = header + CGFloat(body) + Self.margin
+            let body = bodyHeight(wanted: storedHeight, available: screen.frame.height - header - 150)
+            height = header + CGFloat(body) + Self.tabsHeight + Self.margin
         } else {
             // Grows a little to show how many screenshots are waiting.
             width = size.width + ((model.shelf.items.isEmpty && !model.assistant.listening) || rect == nil ? 0 : 68)
@@ -184,8 +186,8 @@ final class HubPanelController: ObservableObject {
     /// Drag of the bottom edge: the top stays on the screen edge and only the height changes.
     func resize(from start: CGFloat, by deltaY: CGFloat) {
         let header = hasNotch ? notch.height : 26
-        let available = (screen?.frame.height ?? 900) - header - 100
-        store(height: bodyHeight(wanted: Double(start - deltaY - header - Self.margin), available: available))
+        let available = (screen?.frame.height ?? 900) - header - 150
+        store(height: bodyHeight(wanted: Double(start - deltaY - header - Self.tabsHeight - Self.margin), available: available))
     }
 
     func resetHeight() {

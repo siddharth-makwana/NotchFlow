@@ -18,9 +18,10 @@ struct AssistantTab: View {
                 .background(assistant.listening ? Color.red : .white, in: Capsule())
                 .buttonStyle(.plain)
                 .disabled(assistant.starting)
+                Toggle("My mic", isOn: $assistant.hearsMe).toggleStyle(.switch).controlSize(.mini).font(.system(size: 11))
                 if assistant.listening {
                     Circle().fill(.red).frame(width: 7, height: 7)
-                    Text("Listening to this Mac's sound").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(assistant.hearingMe ? "Hearing you…" : assistant.hearsMe ? "Listening to the Mac and you" : "Listening to this Mac's sound").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if let model = assistant.model {
@@ -40,7 +41,7 @@ struct AssistantTab: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if !assistant.heard.isEmpty {
-                        Text(assistant.heard).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(3)
+                        Text((assistant.heardMe ? "You: " : "Them: ") + assistant.heard).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(3)
                     }
                     if !assistant.answer.isEmpty {
                         Text(assistant.answer).font(.system(size: 19, weight: .medium)).textSelection(.enabled)
@@ -48,7 +49,7 @@ struct AssistantTab: View {
                     }
                     if assistant.thinking { ProgressView().controlSize(.small) }
                     if assistant.heard.isEmpty && assistant.answer.isEmpty && assistant.problem == nil {
-                        Hint("Turn listening on and play your call or video. When someone pauses, a suggested answer appears here. Nothing is recorded or sent off this Mac.")
+                        Hint("Turn listening on. When the other side pauses, or you ask a question aloud, an answer appears here. Nothing is recorded or sent off this Mac.")
                         Hint("Tell people before you transcribe them. Many interviews and exams do not allow this help.")
                     }
                 }

@@ -16,8 +16,12 @@ echo "== Package"
 rm -rf dist/NotchFlow.app dist/NotchFlow.dmg dist/NotchFlow.zip build/dmg
 mkdir -p dist build/dmg
 ditto build/Build/Products/Release/NotchFlow.app dist/NotchFlow.app
-# Ad-hoc signature: runs on this Mac, but is not notarised for distribution.
-codesign --force --options runtime --entitlements Config/NotchFlow.entitlements --sign - dist/NotchFlow.app
+# Neither signature is notarised. With a certificate of this name in your keychain, macOS
+# keeps the permissions you granted across rebuilds; an ad-hoc signature loses them each time.
+identity="${SIGN_IDENTITY:-NotchFlow Local Signing}"
+security find-identity -p codesigning | grep -qF "\"$identity\"" || identity=-
+echo "Signing with: $identity"
+codesign --force --options runtime --entitlements Config/NotchFlow.entitlements --sign "$identity" dist/NotchFlow.app
 codesign --verify --strict dist/NotchFlow.app
 
 ditto dist/NotchFlow.app build/dmg/NotchFlow.app

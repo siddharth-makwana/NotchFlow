@@ -159,10 +159,6 @@ final class AppModel: ObservableObject {
         guard started, old != settings else { return }
         scheduleSave()
         if old.appearance != settings.appearance { applyAppearance() }
-        if old.hideDockIcon != settings.hideDockIcon {
-            NSApp.setActivationPolicy(settings.hideDockIcon ? .accessory : .regular)
-            DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) }
-        }
         if old.shortcuts != settings.shortcuts || old.shortcutsOnlyWhenVisible != settings.shortcutsOnlyWhenVisible {
             DispatchQueue.main.async { [weak self] in self?.registerShortcuts() }
         }

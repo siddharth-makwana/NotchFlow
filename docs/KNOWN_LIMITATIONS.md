@@ -44,5 +44,6 @@ to your audience until you have checked: share one window rather than the screen
 ## AI NotchFlow
 - Needs Ollama with a model such as `llama3.2`; NotchFlow does not download one.
 - Suggested answers come from a small local model and can be wrong. Check before repeating them.
-- It hears everything the Mac plays and cannot tell speakers apart. It does not listen to your microphone.
+- It hears everything the Mac plays and cannot tell speakers apart. Your own words are answered only when they sound like a question. With speakers on, the microphone
+  also picks up the Mac; NotchFlow drops most of that echo, headphones avoid it.
 - On-device speech recognition must be installed for your language.

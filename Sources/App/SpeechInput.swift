@@ -15,6 +15,8 @@ final class SpeechInput: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate 
     var onLevel: (Double, Double) -> Void = { _, _ in }
     var onTranscript: (String) -> Void = { _ in }
     var onError: (String) -> Void = { _ in }
+    /// The raw 16 kHz samples, called on the audio queue.
+    var onSamples: (([Float]) -> Void)?
 
     private let queue = DispatchQueue(label: "app.notchflow.audio")
     // Everything below is touched only on `queue`.
@@ -177,6 +179,7 @@ final class SpeechInput: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate 
         let duration = Double(count) / 16_000
         DispatchQueue.main.async { self.onLevel(decibels, duration) }
 
+        onSamples?(samples)
         request?.appendAudioSampleBuffer(sampleBuffer)
         // Recognition requests degrade when very long; roll over during a long session.
         if request != nil, Date().timeIntervalSince(requestStarted) > 55 {

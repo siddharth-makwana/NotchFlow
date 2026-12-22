@@ -96,7 +96,7 @@ final class HubSelfTest {
 
     /// Presses the resize bar and drags it `distance` points up (negative is down).
     @MainActor private func dragBar(of panel: NSPanel, by distance: CGFloat) {
-        let from = NSPoint(x: panel.frame.width / 2, y: HubPanelController.margin + 8)
+        let from = NSPoint(x: panel.frame.width / 2, y: HubPanelController.margin + HubPanelController.tabsHeight + 8)
         let top = panel.frame.maxY
         let start = panel.convertPoint(toScreen: from).y
         func send(_ type: NSEvent.EventType, screenY: CGFloat) {
@@ -111,6 +111,7 @@ final class HubSelfTest {
     }
 
     @MainActor func run() async {
+        check("no Dock icon", NSApp.activationPolicy() == .accessory)
         await assistant()
         await liveWeather()
         await watcher()
@@ -331,6 +332,7 @@ final class HubSelfTest {
                                                   ("GitHub", "[NotchFlow] Release 1.0.0 published"),
                                                   ("Sam", "Lunch on Thursday")])
         model.music.preview(title: "Weightless", artist: "Marconi Union")
+        model.calendar.preview()
         model.weather.preview(place: "London", WeatherNow(temperature: 7, code: 2, isDay: true))
         for i in 1...7 {
             model.addToShelf(image("Screenshot \(i).png", width: 320, height: 200, alpha: false, text: "Shot \(i)"), pinned: i == 1)
@@ -354,7 +356,7 @@ final class HubSelfTest {
         model.panel.open(.home, hold: true)
         await wait(0.4)
         // An empty part of the open panel, near its bottom edge.
-        let blank = NSPoint(x: HubPanelController.margin + 60, y: HubPanelController.margin + 6)
+        let blank = NSPoint(x: HubPanelController.margin + 60, y: HubPanelController.margin + HubPanelController.tabsHeight + 6)
         await click(blank, count: 1)
         await wait(0.1)
         check("a single tap inside keeps it open", model.expanded)
@@ -368,6 +370,11 @@ final class HubSelfTest {
         check("dashboard opens below the notch", model.expanded && panel.frame.width == HubPanelController.openWidth + HubPanelController.margin * 2
               && panel.frame.maxY == screen.frame.maxY, "\(panel.frame)")
         snapshot(panel, "hub-home")
+        model.tab = .widgets
+        await wait(0.5)
+        snapshot(panel, "hub-widgets")
+        model.tab = .home
+        await wait(0.3)
         // Bottom bar: the height changes, the top stays on the screen edge.
         let full = panel.frame
         model.panel.resize(from: full.height, by: 120)

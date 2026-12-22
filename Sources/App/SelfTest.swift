@@ -254,7 +254,8 @@ final class SelfTest {
                 }
             }
         }
-        check("All settings panes open in light and dark", delegate.mainWindow?.isVisible == true)
+        check("All settings panes open in light and dark", delegate.mainWindow?.isVisible == true,
+              "window \(delegate.mainWindow != nil), visible \(delegate.mainWindow?.isVisible ?? false), app hidden \(NSApp.isHidden), occluded \(!NSApp.occlusionState.contains(.visible)), mini \(delegate.mainWindow?.isMiniaturized ?? false)")
     }
 
     private func sendHotKey(_ action: ShortcutAction) {

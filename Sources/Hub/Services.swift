@@ -101,10 +101,14 @@ final class MusicService: ObservableObject {
         let title: String
         let artist: String
         let playing: Bool
+        var position: Double = 0
+        var duration: Double = 0
     }
 
     @Published private(set) var track: Track?
     @Published private(set) var problem: String?
+    @Published private(set) var artwork: NSImage?
+    private var artworkFor = ""
     private var player: String?
     private var busy = false
     private var last = Date.distantPast
@@ -118,17 +122,31 @@ final class MusicService: ObservableObject {
     }
 
     /// Sample content for the self-test's snapshots.
-    func preview(title: String, artist: String) { track = Track(title: title, artist: artist, playing: true) }
+    func preview(title: String, artist: String) { track = Track(title: title, artist: artist, playing: true, position: 63, duration: 204) }
 
     func refresh() {
         guard !busy, Date().timeIntervalSince(last) > 2.5 else { return }
         last = Date()
         guard let name = runningPlayer else { track = nil; player = nil; return }
         player = name
+        // Spotify counts length in milliseconds and offers a picture address; Music hands over the picture.
+        let length = name == "Spotify" ? "((duration of current track) div 1000)" : "((duration of current track) as integer)"
+        let picture = name == "Spotify" ? "set art to artwork url of current track" : """
+        set art to "/private/tmp/notchflow-art-" & (do shell script "id -u")
+                set d to raw data of artwork 1 of current track
+                set f to open for access (POSIX file art) with write permission
+                set eof f to 0
+                write d to f
+                close access f
+        """
         execute("""
         tell application "\(name)"
             if player state is stopped then return ""
-            return (player state as string) & linefeed & (name of current track) & linefeed & (artist of current track)
+            set art to ""
+            try
+                \(picture)
+            end try
+            return (player state as string) & linefeed & (name of current track) & linefeed & (artist of current track) & linefeed & ((player position) as integer) & linefeed & \(length) & linefeed & art
         end tell
         """)
     }
@@ -138,6 +156,27 @@ final class MusicService: ObservableObject {
         execute("tell application \"\(player)\" to \(command)")
         last = .distantPast
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.refresh() }
+    }
+
+    func seek(to seconds: Double) { send("set player position to \(Int(seconds))") }
+
+    func openPlayer() {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: player == "Spotify" ? "com.spotify.client" : "com.apple.Music") {
+            NSWorkspace.shared.openApplication(at: url, configuration: .init())
+        }
+    }
+
+    private func loadArtwork(_ source: String, for song: String) {
+        guard song != artworkFor else { return }
+        artworkFor = song
+        artwork = nil
+        if source.hasPrefix("/") {
+            artwork = NSImage(contentsOfFile: source)
+        } else if let url = URL(string: source), url.scheme == "https" {
+            URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+                DispatchQueue.main.async { if self?.artworkFor == song { self?.artwork = data.flatMap(NSImage.init(data:)) } }
+            }.resume()
+        }
     }
 
     private func execute(_ script: String) {
@@ -163,7 +202,10 @@ final class MusicService: ObservableObject {
                 self.problem = nil
                 let lines = text.components(separatedBy: "\n")
                 if lines.count >= 3 {
-                    self.track = Track(title: lines[1], artist: lines[2], playing: lines[0] == "playing")
+                    self.track = Track(title: lines[1], artist: lines[2], playing: lines[0] == "playing",
+                                       position: lines.count > 3 ? Double(lines[3]) ?? 0 : 0,
+                                       duration: lines.count > 4 ? Double(lines[4]) ?? 0 : 0)
+                    self.loadArtwork(lines.count > 5 ? lines[5] : "", for: lines[1] + lines[2])
                 } else if script.contains("player state") {
                     self.track = nil
                 }

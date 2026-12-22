@@ -34,28 +34,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.openMainWindow = { [weak self] section in self?.showMainWindow(section) }
         model.start()
 
-        NSApp.setActivationPolicy(model.settings.hideDockIcon ? .accessory : .regular)
+        // NotchFlow lives in the notch: no Dock icon and no window of its own at launch.
+        NSApp.setActivationPolicy(.accessory)
         buildMainMenu()
         buildStatusItem()
 
         // The dashboard is a separate feature: its own files, menu bar icon and settings window.
         hub = HubModel(directory: model.store.directory, prompter: model.prompter, testing: selfTest != nil)
+        hub.openScripts = { [weak self] in self?.showMainWindow(.scripts) }
+        hub.onEnabledChange = { [weak self] in self?.updateStatusItem() }
         hub.start()
+        updateStatusItem()
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                               object: nil, queue: .main) { [weak self] _ in self?.updateStatusItem() }
         model.showDashboard = { [weak self] in self?.hub.returnFromTeleprompter() }
 
         if let selfTest {
             SelfTest(model: model, output: selfTest, delegate: self).run()
             return
         }
-        if !model.settings.onboarded || !hub.settings.enabled || NSScreen.screens.allSatisfy({ $0.safeAreaInsets.top == 0 }) {
-            showMainWindow(nil)
-        }
+        openAtLoginFromNowOn()
+        if !model.settings.onboarded || !notchIsUsable { showMainWindow(nil) }
+    }
+
+    private var notchIsUsable: Bool {
+        hub.settings.enabled && NSScreen.screens.contains { $0.safeAreaInsets.top > 0 }
+    }
+
+    /// The menu bar icon is only a way in when the notch cannot be one.
+    private func updateStatusItem() { statusItem?.isVisible = !notchIsUsable }
+
+    /// Turned on once for an installed copy; after that the switch in Dashboard Settings decides.
+    private func openAtLoginFromNowOn() {
+        guard !hub.settings.loginItemSet, Bundle.main.bundlePath.hasPrefix("/Applications/") else { return }
+        model.setLaunchAtLogin(true)
+        hub.settings.loginItemSet = true
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showMainWindow(nil)
+        if notchIsUsable && model.settings.onboarded && !model.prompter.isVisible {
+            hub.panel.open(.home, hold: true)
+        } else {
+            showMainWindow(nil)
+        }
         return true
     }
 
@@ -90,6 +113,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func windowWillClose(_ notification: Notification) {
         model.prompter.stopMicrophoneTest()
         model.save()
+        // Give back the memory of the editor and settings until they are wanted again.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.window?.isVisible == false, self.window?.isMiniaturized == false else { return }
+            self.window?.contentViewController = nil
+            self.window = nil
+        }
     }
 
     // MARK: Menus
@@ -189,6 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         add("Private Presenter Notes", #selector(togglePrivate), on: model.settings.privateMode)
         menu.addItem(.separator())
+        add("Dashboard Settings…", #selector(openDashboardSettings))
         add("Open NotchFlow…", #selector(openMain))
         add("Settings…", #selector(openSettings))
         menu.addItem(.separator())
@@ -206,6 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func toggleVoice() { model.settings.mode = model.settings.mode == .automatic ? .voice : .automatic }
     @objc private func togglePrivate() { model.settings.privateMode.toggle() }
     @objc private func openMain() { showMainWindow(nil) }
+    @objc private func openDashboardSettings() { hub.showSettings() }
     @objc private func openSettings() { showMainWindow(.appearance) }
     @objc private func openAbout() { showMainWindow(.about) }
     @objc private func newScript() { model.newScript(); showMainWindow(.scripts) }

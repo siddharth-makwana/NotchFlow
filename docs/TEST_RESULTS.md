@@ -69,6 +69,12 @@ AI NotchFlow (2.1.0): unit tests cover sentence filtering, the SKIP reply, strea
 self-test asks the local model a typed question. Listening to real Mac audio was confirmed by hand by the owner
 (answers appeared); accuracy and delay were not measured.
 
+**2.2.0:** 52 unit tests and the self-test (95 checks) passed on 2026-12-22. A scripted demo run clicked through
+every tab and put a generated voice clip through the real sentence cutter, on-device
+recogniser and local model: the question was transcribed exactly and answered. The owner confirmed by hand that a
+question asked into the microphone is answered. Some timing and idle-CPU checks fail now and then and pass on a rerun.
+Not verified: a real song with artwork, calendar events from a real account, AirDrop, Office/iWork conversion.
+
 ## 3. Checked by eye
 Window captures of the live overlay, main window, sidebar and welcome screen (and its "Show the Teleprompter"
 button); render snapshots of the overlay (notch, hover dock, light theme, floating, bottom centre), settings panes and

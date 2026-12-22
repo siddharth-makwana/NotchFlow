@@ -306,7 +306,6 @@ struct GeneralView: View {
                 if model.loginNeedsApproval {
                     Text("Approve NotchFlow under System Settings → General → Login Items.").foregroundStyle(.orange)
                 }
-                Toggle("Hide the Dock icon (use the menu bar icon)", isOn: $model.settings.hideDockIcon)
             }
             SwiftUI.Section("Scripts") {
                 Picker("Language for new scripts", selection: $model.settings.defaultLanguage) {
