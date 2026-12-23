@@ -478,6 +478,51 @@ final class HubSelfTest {
         check("dashboard height resets", panel.frame.height == full.height)
         await wait(0.3)
 
+        // The grip in the top bar: the open dashboard goes where it is dragged, the closed notch stays put.
+        func drag(_ x: CGFloat, _ y: CGFloat) async {
+            model.panel.beginMove()
+            model.panel.move(by: CGSize(width: x / 2, height: y / 2))
+            model.panel.move(by: CGSize(width: x, height: y))
+            model.panel.endMove()
+            await wait(0.3)
+        }
+        await drag(-120, -150)
+        let away = panel.frame
+        check("dashboard can be dragged away from the notch", away.minX == full.minX - 120 && away.maxY == full.maxY - 150
+              && away.size == full.size, "\(full.origin) → \(away.origin)")
+        snapshot(panel, "hub-moved")
+        model.panel.close()
+        await wait(0.5)
+        check("closed, it is the notch again", panel.frame.height == screen.safeAreaInsets.top && panel.frame.maxY == screen.frame.maxY
+              && abs(panel.frame.midX - full.midX) < 1, "\(panel.frame)")
+        // The window reaches its open size a moment before the dashboard is drawn in it. Nothing may show meanwhile.
+        func centreAlpha() -> CGFloat {
+            guard let view = panel.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return -1 }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            return rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 2)?.alphaComponent ?? -1
+        }
+        let notchFrame = panel.frame
+        panel.setFrame(away, display: true)
+        await wait(0.2)
+        let between = centreAlpha()
+        panel.setFrame(notchFrame, display: true)
+        model.panel.open(.home, hold: true)
+        await wait(0.6)
+        check("no black box while the window grows", between == 0 && centreAlpha() > 0.2, "alpha \(between) growing, \(centreAlpha()) open")
+        check("it reopens where it was left", panel.frame == away && model.settings.panelOffsetX == -120 && model.settings.panelOffsetY == -150,
+              "\(panel.frame)")
+        await drag(9000, -9000)
+        check("a dragged dashboard stays on the screen", panel.frame.maxX <= screen.frame.maxX + margin && panel.frame.minY >= screen.frame.minY - margin
+              && panel.frame.maxY <= screen.frame.maxY, "\(panel.frame)")
+        await drag(-9000, 9000)
+        check("its top never goes above the screen", panel.frame.maxY == screen.frame.maxY && panel.frame.minX == screen.frame.minX - margin,
+              "\(panel.frame)")
+        model.panel.resetPosition()
+        await wait(0.3)
+        check("a double-click on the grip returns it to the notch", panel.frame == full && model.settings.panelOffsetX == 0, "\(panel.frame)")
+        func has<T: NSView>(_ type: T.Type, in view: NSView) -> Bool { view is T || view.subviews.contains { has(type, in: $0) } }
+        check("the grip is in the top bar", panel.contentView.map { has(HubMoveHandle.Handle.self, in: $0) } ?? false)
+
         // The AI screen, with real drag events on the bar.
         model.panel.open(.assistant, hold: true)
         await wait(0.5)

@@ -176,6 +176,8 @@ public enum CloudChat {
         if let message = (object?["error"] as? [String: Any])?["message"] as? String, !message.isEmpty {
             return String(message.prefix(240))
         }
+        // A page that is not the provider's API answers like this.
+        if status == 404 { return "Nothing answers at that address. Check the address and the model name in Dashboard Settings." }
         return "The model did not answer (error \(status))."
     }
 }

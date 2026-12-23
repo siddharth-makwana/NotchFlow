@@ -101,6 +101,28 @@ final class HubTests: XCTestCase {
         XCTAssertEqual(settings.links.count, 3)
     }
 
+    func testDraggedDashboardStaysOnAScreen() {
+        let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
+        let home = CGRect(x: 265, y: 500, width: 940, height: 456)
+        func moved(_ x: CGFloat, _ y: CGFloat, screens: [CGRect] = [screen]) -> CGRect {
+            DashboardPlace.moved(home, by: CGSize(width: x, height: y), margin: 30, screens: screens)
+        }
+        XCTAssertEqual(moved(0, 0), home)
+        XCTAssertEqual(moved(-100, -200), home.offsetBy(dx: -100, dy: -200))
+        // The top stays on the screen; sides and bottom may hang off by the clear margin only.
+        XCTAssertEqual(moved(0, 300), home)
+        XCTAssertEqual(moved(-5000, 0).minX, -30)
+        XCTAssertEqual(moved(5000, 0).maxX, 1500)
+        XCTAssertEqual(moved(0, -5000).minY, -30)
+        // Onto a second display to the right, and back home when no display is left.
+        let second = CGRect(x: 1470, y: 0, width: 1920, height: 1080)
+        XCTAssertEqual(moved(1800, 0, screens: [screen, second]), home.offsetBy(dx: 1800, dy: 0))
+        XCTAssertEqual(moved(1800, 0, screens: []), home)
+
+        XCTAssertEqual(DashboardPlace.snapped(CGSize(width: 9, height: -12)), .zero)
+        XCTAssertEqual(DashboardPlace.snapped(CGSize(width: 9, height: -40)), CGSize(width: 9, height: -40))
+    }
+
     func testModelMenu() {
         var settings = HubSettings()
         XCTAssertEqual(settings.modelChoices(local: []).map(\.title), ["Ollama, when it is running"])

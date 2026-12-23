@@ -55,6 +55,8 @@ struct HubSettingsView: View {
                     } else {
                         TextField("Address", text: $model.settings.otherAddress, prompt: Text(CloudChat.defaultOtherAddress))
                         TextField("Model", text: $model.settings.otherModel, prompt: Text("The model's name at that provider"))
+                        Text("The address is the provider's API, not its website, and the model is one of its model names. For Groq: https://api.groq.com/openai/v1 and llama-3.3-70b-versatile.")
+                            .foregroundStyle(.secondary).textSelection(.enabled)
                     }
                     if model.settings.assistantKeys.contains(provider) {
                         LabeledContent("API key", value: "Saved in the Keychain")

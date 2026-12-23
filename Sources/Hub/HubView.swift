@@ -12,9 +12,11 @@ struct HubView: View {
         GeometryReader { space in
             if model.expanded {
                 open(space.size)
-            } else {
+            } else if space.size.height <= controller.notch.height + 1 {
                 closed
             }
+            // Otherwise the window is between its two sizes, a moment before or after the switch. Drawing the
+            // notch then would fill the whole dashboard-sized window with black.
         }
         .ignoresSafeArea()
         .onDrop(of: [.fileURL], isTargeted: Binding(get: { dragOver }, set: { over in
@@ -64,6 +66,10 @@ struct HubView: View {
                 HStack(spacing: 0) {
                     HStack(spacing: 8) {
                         iconButton("xmark", "Close") { controller.close() }
+                        Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                            .font(.system(size: 11, weight: .medium)).foregroundStyle(ink.opacity(0.8))
+                            .frame(width: 26, height: 24)
+                            .overlay(HubMoveHandle(controller: controller))
                         if let message = model.message {
                             Text(message).font(.system(size: 10)).foregroundStyle(.yellow).lineLimit(1)
                         }
@@ -75,6 +81,7 @@ struct HubView: View {
                         Spacer(minLength: 0)
                         HubStatus(model: model, weather: model.weather, awake: model.awake)
                         iconButton("gearshape.fill", "Dashboard settings") { controller.close(); model.showSettings() }
+                        iconButton("power", "Quit NotchFlow") { NSApp.terminate(nil) }
                     }
                 }
                 .frame(height: header)
