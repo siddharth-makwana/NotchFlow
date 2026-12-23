@@ -270,7 +270,7 @@ struct PrivacyView: View {
                 }
             }
             SwiftUI.Section("Your data") {
-                Text("No account, analytics or adverts. The teleprompter makes no network requests of its own; the separate dashboard fetches website icons, and weather and Gmail if you set them up. Scripts and settings are stored on this Mac. Microphone audio is processed in memory and never recorded. Apple's speech service is contacted only if you allow server recognition in Voice Control.")
+                Text("No account, analytics or adverts. The teleprompter makes no network requests of its own; the separate dashboard fetches website icons, and weather and Gmail if you set them up, and AI NotchFlow sends the words it hears to a cloud model only if you choose one. Scripts and settings are stored on this Mac. Microphone audio is processed in memory and never recorded. Apple's speech service is contacted only if you allow server recognition in Voice Control.")
             }
         }
         .formStyle(.grouped)

@@ -41,6 +41,61 @@ public struct HubSettings: Codable, Equatable {
     /// AI NotchFlow keeps its own height and can be much shorter: an answer needs little room.
     public var assistantHeight: Double = Self.defaultPanelHeight
     public static let minimumAssistantHeight: Double = 120
+    /// AI NotchFlow answers with a model on this Mac unless a cloud one is chosen.
+    public var assistantProvider = AssistantProvider.local
+    /// The Ollama model to use. Empty lets NotchFlow choose one.
+    public var localModel = ""
+    public var claudeModel = CloudChat.defaultClaudeModel
+    public var otherAddress = CloudChat.defaultOtherAddress
+    public var otherModel = ""
+    /// Providers whose API key is in the Keychain. A key itself is never written to a settings file.
+    public var assistantKeys: [AssistantProvider] = []
+
+    public var assistantBackend: AssistantBackend { backend(for: assistantProvider) }
+
+    func backend(for provider: AssistantProvider) -> AssistantBackend {
+        switch provider {
+        case .local: return AssistantBackend(model: localModel)
+        case .claude:
+            return AssistantBackend(provider: .claude, model: claudeModel.trimmingCharacters(in: .whitespaces),
+                                    address: CloudChat.claudeAddress)
+        case .other:
+            return AssistantBackend(provider: .other, model: otherModel.trimmingCharacters(in: .whitespaces), address: otherAddress)
+        }
+    }
+
+    /// One line of the model menu on the AI NotchFlow screen.
+    public struct ModelChoice: Equatable, Identifiable {
+        public let provider: AssistantProvider
+        /// For a model on this Mac, its name in Ollama.
+        public let model: String
+        public let title: String
+        public let chosen: Bool
+        public var id: String { provider.rawValue + " " + model }
+    }
+
+    /// Every chat model Ollama has on this Mac, then each cloud model that has a name and a saved key.
+    public func modelChoices(local names: [String]) -> [ModelChoice] {
+        let picked = AssistantText.pickModel(names, preferred: localModel)
+        var choices = names.map {
+            ModelChoice(provider: .local, model: $0, title: $0, chosen: assistantProvider == .local && $0 == picked)
+        }
+        if names.isEmpty {
+            choices.append(ModelChoice(provider: .local, model: "", title: "Ollama, when it is running", chosen: assistantProvider == .local))
+        }
+        for provider in [AssistantProvider.claude, .other] where assistantKeys.contains(provider) {
+            let model = backend(for: provider).model
+            guard !model.isEmpty else { continue }
+            choices.append(ModelChoice(provider: provider, model: model, title: "\(provider == .claude ? "Claude" : "Other") · \(model)",
+                                       chosen: assistantProvider == provider))
+        }
+        return choices
+    }
+
+    public mutating func choose(_ choice: ModelChoice) {
+        assistantProvider = choice.provider
+        if choice.provider == .local, !choice.model.isEmpty { localModel = choice.model }
+    }
     public static let defaultPanelHeight: Double = 334
     public static func clampHeight(_ height: Double, available: Double, minimum: Double = 210) -> Double {
         min(max(height, minimum), max(minimum, available))

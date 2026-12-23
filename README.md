@@ -3,7 +3,8 @@
 # NotchFlow
 
 Two tools for the MacBook camera notch, in one app: a **teleprompter** and a separate **dashboard**.
-Swift, SwiftUI and AppKit; free, with no third-party code or analytics. Data stays on this Mac.
+Swift, SwiftUI and AppKit; free, with no third-party code or analytics. Data stays on this Mac, unless you choose a
+cloud model for AI NotchFlow.
 
 ![NotchFlow in action](docs/media/demo.webp)
 
@@ -44,9 +45,17 @@ where Quit also is). A menu bar icon appears only when there is no notch to clic
 
 ## AI NotchFlow
 Its own button on the dashboard, off until you start it. It listens to the Mac's sound and your microphone (a switch turns yours off), writes it down with Apple's
-on-device speech recognition and asks a Llama model in [Ollama](https://ollama.com) on this Mac for a suggested
-answer. Nothing is recorded or leaves the computer. It needs Screen & System Audio Recording and Speech Recognition
-permission. Tell people before transcribing them.
+on-device speech recognition and asks a model for a suggested answer. It needs Screen & System Audio Recording and
+Speech Recognition permission. Tell people before transcribing them.
+
+The menu at the top right of its screen chooses the model, also while it is listening:
+
+- **On this Mac (the default):** any chat model you have in [Ollama](https://ollama.com). Nothing is recorded or
+  leaves the computer.
+- **Cloud:** Claude, or any provider that accepts the OpenAI chat-completions format (OpenAI, Gemini, Groq,
+  OpenRouter and others). Add one under Dashboard Settings → AI NotchFlow with its model name and your API key. The
+  key is stored in the Keychain. The sound still never leaves the Mac, but the words heard, yours and other people's,
+  are sent to that provider for each answer, and its use is charged to your key.
 
 ## Install
 Build it (below), then follow [docs/INSTALL.md](docs/INSTALL.md). Requires macOS 14+ on Apple Silicon.

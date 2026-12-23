@@ -100,4 +100,43 @@ final class HubTests: XCTestCase {
         XCTAssertFalse(settings.openOnHover)
         XCTAssertEqual(settings.links.count, 3)
     }
+
+    func testModelMenu() {
+        var settings = HubSettings()
+        XCTAssertEqual(settings.modelChoices(local: []).map(\.title), ["Ollama, when it is running"])
+        let local = ["qwen3:8b", "llama3.2:3b"]
+        // Without a key, a cloud model is not offered.
+        XCTAssertEqual(settings.modelChoices(local: local).map(\.title), local)
+        XCTAssertEqual(settings.modelChoices(local: local).filter(\.chosen).map(\.title), ["llama3.2:3b"])
+        settings.choose(settings.modelChoices(local: local)[0])
+        XCTAssertEqual(settings.assistantBackend, AssistantBackend(model: "qwen3:8b"))
+        XCTAssertEqual(settings.modelChoices(local: local).filter(\.chosen).map(\.title), ["qwen3:8b"])
+
+        settings.assistantKeys = [.claude, .other]   // "other" has a key but no model name yet
+        let choices = settings.modelChoices(local: local)
+        XCTAssertEqual(choices.map(\.title), local + ["Claude · claude-opus-5-6"])
+        settings.choose(choices[2])
+        XCTAssertEqual(settings.assistantBackend.provider, .claude)
+        XCTAssertEqual(settings.localModel, "qwen3:8b")
+        XCTAssertEqual(settings.modelChoices(local: local).filter(\.chosen).map(\.title), ["Claude · claude-opus-5-6"])
+        settings.otherModel = "some-model"
+        XCTAssertEqual(settings.modelChoices(local: local).last?.title, "Other · some-model")
+    }
+
+    func testAssistantStaysOnThisMacUntilACloudModelIsChosen() throws {
+        var settings = try HubSettings.decode(Data(#"{"weatherCity":"Pune"}"#.utf8))
+        XCTAssertEqual(settings.assistantBackend, AssistantBackend())
+        XCTAssertTrue(settings.assistantKeys.isEmpty)
+        settings.localModel = "qwen2.5:latest"
+        XCTAssertEqual(settings.assistantBackend, AssistantBackend(model: "qwen2.5:latest"))
+        settings.assistantProvider = .claude
+        XCTAssertEqual(settings.assistantBackend,
+                       AssistantBackend(provider: .claude, model: "claude-opus-5-6", address: "https://api.anthropic.com/v1"))
+        settings.assistantProvider = .other
+        settings.otherModel = " some-model "
+        settings.assistantKeys = [.other]
+        let saved = try HubSettings.decode(JSONEncoder().encode(settings))
+        XCTAssertEqual(saved, settings)
+        XCTAssertEqual(saved.assistantBackend.model, "some-model")
+    }
 }
