@@ -33,6 +33,10 @@ final class HubPanelController: ObservableObject {
     let panel: OverlayPanel
     var draggingOut = false
     var resizing = false
+    private(set) var moving = false
+    /// The offset while a drag is under way; it is written to the settings when the drag ends.
+    private var liveOffset: CGSize?
+    private var moveStart = CGSize.zero
     private unowned let model: HubModel
     private var hiddenForPrompter = false
     /// Which frame the window should have. Set at once, ahead of the animated `model.expanded`.
@@ -69,7 +73,16 @@ final class HubPanelController: ObservableObject {
         NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main
     }
 
+    /// The open dashboard goes where it was dragged to; closed, it is always the notch.
     private func frame(open: Bool) -> NSRect? {
+        guard let home = home(open: open) else { return nil }
+        guard open else { return home }
+        let offset = liveOffset ?? CGSize(width: model.settings.panelOffsetX, height: model.settings.panelOffsetY)
+        return DashboardPlace.moved(home, by: offset, margin: Self.margin, screens: NSScreen.screens.map(\.frame))
+    }
+
+    /// Hanging from the notch.
+    private func home(open: Bool) -> NSRect? {
         guard let screen else { return nil }
         let rect = ScreenGeometry.notchRect(frame: screen.frame, topInset: screen.safeAreaInsets.top,
                                             leftArea: screen.auxiliaryTopLeftArea, rightArea: screen.auxiliaryTopRightArea)
@@ -138,7 +151,8 @@ final class HubPanelController: ObservableObject {
     private func isControl(_ event: NSEvent) -> Bool {
         guard let content = panel.contentView else { return false }
         let hit = content.hitTest(event.locationInWindow)
-        return hit is HubResizeHandle.Handle || hit is NSControl || ControlMarker.covers(event.locationInWindow, in: content)
+        return hit is HubResizeHandle.Handle || hit is HubMoveHandle.Handle || hit is NSControl
+            || ControlMarker.covers(event.locationInWindow, in: content)
     }
 
     /// Straight to the files when the shelf is holding any.
@@ -205,6 +219,46 @@ final class HubPanelController: ObservableObject {
         store(height: HubSettings.defaultPanelHeight)
     }
 
+    // MARK: Dragging the open dashboard
+
+    /// How far the panel is from its place under the notch, measured at its top left.
+    private var offsetFromHome: CGSize? {
+        home(open: true).map { CGSize(width: panel.frame.minX - $0.minX, height: panel.frame.maxY - $0.maxY) }
+    }
+
+    func beginMove() {
+        guard isOpen, let offset = offsetFromHome else { return }
+        moving = true
+        moveStart = offset
+        liveOffset = offset
+    }
+
+    func move(by delta: CGSize) {
+        guard moving else { return }
+        liveOffset = CGSize(width: moveStart.width + delta.width, height: moveStart.height + delta.height)
+        place()
+    }
+
+    func endMove() {
+        guard moving, let offset = offsetFromHome else { return }
+        store(offset: DashboardPlace.snapped(offset))
+    }
+
+    /// Back under the notch.
+    func resetPosition() {
+        store(offset: .zero)
+    }
+
+    private func store(offset: CGSize) {
+        moving = false
+        liveOffset = nil
+        var settings = model.settings
+        settings.panelOffsetX = offset.width
+        settings.panelOffsetY = offset.height
+        model.settings = settings
+        place()
+    }
+
     private func watchPointer() {
         // The shell itself, without the shadow's margin.
         var shell = panel.frame.insetBy(dx: Self.margin, dy: 0)
@@ -214,7 +268,7 @@ final class HubPanelController: ObservableObject {
         if inside { holdUntilEntered = false }
         // Stays up while you are reading answers.
         let reading = model.assistant.listening && model.tab == .assistant
-        if inside || draggingOut || resizing || reading || holdUntilEntered {
+        if inside || draggingOut || resizing || moving || reading || holdUntilEntered {
             outsideSince = nil
         } else if let since = outsideSince {
             if Date().timeIntervalSince(since) > Self.lingerSeconds { close() }
@@ -233,6 +287,40 @@ final class HubPanelController: ObservableObject {
         model.expanded = false
         place()
     }
+}
+
+/// The grip in the dashboard's top bar: drag it to put the open dashboard anywhere.
+struct HubMoveHandle: NSViewRepresentable {
+    let controller: HubPanelController
+
+    final class Handle: NSView {
+        weak var controller: HubPanelController?
+        private var mouse = NSPoint.zero
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 { controller?.resetPosition(); return }
+            // The window moves under the pointer, so follow the pointer on the screen.
+            mouse = NSEvent.mouseLocation
+            controller?.beginMove()
+        }
+        override func mouseDragged(with event: NSEvent) {
+            let now = NSEvent.mouseLocation
+            controller?.move(by: CGSize(width: now.x - mouse.x, height: now.y - mouse.y))
+        }
+        override func mouseUp(with event: NSEvent) { controller?.endMove() }
+    }
+
+    func makeNSView(context: Context) -> Handle {
+        let view = Handle()
+        view.controller = controller
+        view.toolTip = "Drag to move the dashboard. Double-click to put it back under the notch."
+        view.setAccessibilityElement(true)
+        view.setAccessibilityRole(.handle)
+        view.setAccessibilityLabel("Move dashboard")
+        return view
+    }
+    func updateNSView(_ view: Handle, context: Context) {}
 }
 
 /// The bar on the dashboard's bottom edge.

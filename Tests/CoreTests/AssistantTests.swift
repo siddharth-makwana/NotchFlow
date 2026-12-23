@@ -132,5 +132,7 @@ final class AssistantTests: XCTestCase {
         let listed = Data(#"[{"error":{"code":429,"message":"Quota exceeded"}}]"#.utf8)
         XCTAssertEqual(CloudChat.problem(status: 429, body: listed), "Quota exceeded")
         XCTAssertEqual(CloudChat.problem(status: 500, body: Data("oops".utf8)), "The model did not answer (error 500).")
+        // A website instead of an API: a 404 page with no explanation in it.
+        XCTAssertTrue(CloudChat.problem(status: 404, body: Data("<html>Not found</html>".utf8)).contains("address"))
     }
 }

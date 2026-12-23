@@ -41,6 +41,9 @@ public struct HubSettings: Codable, Equatable {
     /// AI NotchFlow keeps its own height and can be much shorter: an answer needs little room.
     public var assistantHeight: Double = Self.defaultPanelHeight
     public static let minimumAssistantHeight: Double = 120
+    /// How far the open dashboard has been dragged from its place under the notch. Zero is home.
+    public var panelOffsetX: Double = 0
+    public var panelOffsetY: Double = 0
     /// AI NotchFlow answers with a model on this Mac unless a cloud one is chosen.
     public var assistantProvider = AssistantProvider.local
     /// The Ollama model to use. Empty lets NotchFlow choose one.
@@ -111,6 +114,29 @@ public struct HubSettings: Codable, Equatable {
         }
         let merged = defaults.merging(saved) { _, new in new }
         return try JSONDecoder().decode(HubSettings.self, from: JSONSerialization.data(withJSONObject: merged))
+    }
+}
+
+/// Where the open dashboard sits once it has been dragged. The closed notch never moves.
+public enum DashboardPlace {
+    /// `home` moved by `offset` and kept on one of `screens`: its top edge never leaves the screen, and its sides
+    /// and bottom may hang off only by `margin`, the clear space around the shell inside the window.
+    public static func moved(_ home: CGRect, by offset: CGSize, margin: CGFloat, screens: [CGRect]) -> CGRect {
+        guard offset != .zero else { return home }
+        var frame = home.offsetBy(dx: offset.width, dy: offset.height)
+        let top = CGPoint(x: frame.midX, y: frame.maxY - 1)
+        func distance(_ screen: CGRect) -> CGFloat {
+            hypot(max(screen.minX - top.x, 0, top.x - screen.maxX), max(screen.minY - top.y, 0, top.y - screen.maxY))
+        }
+        guard let screen = screens.min(by: { distance($0) < distance($1) }) else { return home }
+        frame.origin.x = min(max(frame.minX, screen.minX - margin), screen.maxX + margin - frame.width)
+        frame.origin.y = min(max(frame.minY, screen.minY - margin), screen.maxY - frame.height)
+        return frame
+    }
+
+    /// A drag that ends this close to home goes home.
+    public static func snapped(_ offset: CGSize) -> CGSize {
+        abs(offset.width) < 14 && abs(offset.height) < 14 ? .zero : offset
     }
 }
 
