@@ -90,6 +90,17 @@ final class AssistantTests: XCTestCase {
         XCTAssertNil(sent["system"])
     }
 
+    func testAnAddressPastedWithItsLastPageStillWorks() {
+        func url(_ address: String, _ provider: AssistantProvider = .other) -> String? {
+            CloudChat.endpoint(AssistantBackend(provider: provider, model: "m", address: address))?.absoluteString
+        }
+        let groq = "https://api.groq.com/openai/v1/chat/completions"
+        XCTAssertEqual(url("https://api.groq.com/openai/v1"), groq)
+        XCTAssertEqual(url("https://api.groq.com/openai/v1/models"), groq)
+        XCTAssertEqual(url("https://api.groq.com/openai/v1/chat/completions/"), groq)
+        XCTAssertEqual(url("https://api.anthropic.com/v1/messages", .claude), "https://api.anthropic.com/v1/messages")
+    }
+
     func testTheKeyIsOnlySentOverHTTPSOrToThisMac() {
         func ok(_ address: String) -> Bool {
             CloudChat.endpoint(AssistantBackend(provider: .other, model: "m", address: address)) != nil

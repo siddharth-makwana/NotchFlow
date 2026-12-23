@@ -102,6 +102,11 @@ public enum CloudChat {
     public static func endpoint(_ backend: AssistantBackend) -> URL? {
         var base = backend.address.trimmingCharacters(in: .whitespacesAndNewlines)
         while base.hasSuffix("/") { base.removeLast() }
+        // An address copied from a provider's examples often ends at one of its pages; the part before it is wanted.
+        for page in ["/chat/completions", "/models", "/messages"] where base.lowercased().hasSuffix(page) {
+            base.removeLast(page.count)
+        }
+        while base.hasSuffix("/") { base.removeLast() }
         guard backend.provider != .local, let url = URL(string: base), let host = url.host, !host.isEmpty,
               let scheme = url.scheme?.lowercased(),
               scheme == "https" || (scheme == "http" && ["localhost", "127.0.0.1"].contains(host)) else { return nil }
