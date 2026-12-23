@@ -100,6 +100,9 @@ final class HubModel: ObservableObject {
         DispatchQueue.main.async { [self] in
             if old.enabled != settings.enabled { applyEnabled() }
             if old.shelfEnabled != settings.shelfEnabled || old.shelfClipboard != settings.shelfClipboard { applyWatcher() }
+            if old.assistantBackend != settings.assistantBackend {
+                Task { @MainActor [assistant, settings] in assistant.change(to: settings.assistantBackend) }
+            }
             panel.place()
         }
     }

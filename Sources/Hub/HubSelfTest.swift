@@ -88,10 +88,42 @@ final class HubSelfTest {
         } catch {
             return check("local model is ready", false, error.localizedDescription)
         }
-        service.useModelForTesting(try? await AssistantService.readyModel())
+        service.useForTesting(AssistantBackend(model: (try? await AssistantService.readyModel()) ?? ""))
         service.ask("What is the capital city of France, please?")
         for _ in 0..<120 where service.thinking { await wait(0.5) }
         check("local model answers", service.answer.contains("Paris"), service.answer)
+    }
+
+    /// The cloud path, against a stand-in provider on this Mac. No real key is used and nothing leaves the computer.
+    @MainActor private func cloudAssistant() async {
+        let server = FakeChat()
+        guard let port = await server.start() else { return check("cloud test server", false) }
+        defer { server.stop() }
+        let service = model.assistant
+        let address = "http://127.0.0.1:\(port)/v1"
+        func ask(_ provider: AssistantProvider, key: String) async {
+            service.useForTesting(AssistantBackend(provider: provider, model: "test-model", address: address), key: key)
+            service.ask("What is the capital city of France, please?")
+            for _ in 0..<40 where service.thinking { await wait(0.25) }
+        }
+        await ask(.claude, key: "good")
+        check("Claude answer is streamed", service.answer == "Paris is the capital." && service.problem == nil,
+              service.problem ?? service.answer)
+        let sent = server.requests.last ?? ""
+        check("Claude request carries key, version and question", sent.contains("POST /v1/messages")
+              && sent.lowercased().contains("x-api-key: good") && sent.lowercased().contains("anthropic-version: 2026-10-21")
+              && sent.contains("capital city of France"))
+        await ask(.other, key: "good")
+        check("OpenAI-compatible answer is streamed", service.answer == "Paris is the capital." && service.problem == nil,
+              service.problem ?? service.answer)
+        check("OpenAI-compatible request carries the key", (server.requests.last ?? "").contains("POST /v1/chat/completions")
+              && (server.requests.last ?? "").lowercased().contains("authorization: bearer good"))
+        await ask(.claude, key: "bad")
+        check("refused API key is reported", service.problem?.contains("API key") == true && service.answer.isEmpty, service.problem ?? "")
+        await ask(.claude, key: "decline")
+        check("declined answer is not shown", service.problem?.contains("declined") == true && service.answer.isEmpty,
+              service.problem ?? service.answer)
+        service.useForTesting(AssistantBackend())
     }
 
     /// Presses the resize bar and drags it `distance` points up (negative is down).
@@ -113,6 +145,7 @@ final class HubSelfTest {
     @MainActor func run() async {
         check("no Dock icon", NSApp.activationPolicy() == .accessory)
         await assistant()
+        await cloudAssistant()
         await liveWeather()
         await watcher()
         more()
@@ -279,6 +312,23 @@ final class HubSelfTest {
         let on = assertions().contains("NotchFlow keep awake")
         model.awake.stop()
         check("keep awake on and off", on && !assertions().contains("NotchFlow keep awake"))
+    }
+
+    /// The model menu on the AI NotchFlow screen. It is not clicked open here: an open menu waits for the pointer,
+    /// which would hold the test up.
+    @MainActor private func modelMenu(_ panel: NSPanel) async {
+        func find(_ view: NSView) -> NSPopUpButton? {
+            if let button = view as? NSPopUpButton { return button }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        check("model menu is on the AI screen", panel.contentView.flatMap(find) != nil)
+        let local = model.assistant.localModels
+        guard let other = model.settings.modelChoices(local: local).last(where: { $0.provider == .local && !$0.model.isEmpty }) else { return }
+        model.settings.choose(other)
+        check("a chosen local model is the one asked", (try? await AssistantService.readyModel(preferred: model.settings.assistantBackend.model)) == other.model,
+              other.model)
+        model.settings.localModel = ""
+        await wait(0.3)
     }
 
     // MARK: Mail, against a small server on this Mac
@@ -499,6 +549,7 @@ final class HubSelfTest {
         model.panel.open(.assistant, hold: true)
         await wait(0.5)
         snapshot(panel, "hub-ai")
+        await modelMenu(panel)
 
         model.showSettings()
         await wait(0.8)
@@ -534,6 +585,116 @@ final class HubSelfTest {
         guard let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: output.appendingPathComponent(name + ".png"))
+    }
+}
+
+/// Answers like a cloud model provider, in Claude's stream format or the chat-completions one.
+private final class FakeChat: @unchecked Sendable {
+    private var listener: NWListener?
+    private let queue = DispatchQueue(label: "app.notchflow.fakechat")
+    private var received: [String] = []
+    var requests: [String] { queue.sync { received } }
+
+    func start() async -> UInt16? {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        guard let listener = try? NWListener(using: parameters) else { return nil }
+        self.listener = listener
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { return }
+            connection.start(queue: self.queue)
+            self.receive(connection, Data())
+        }
+        listener.start(queue: queue)
+        for _ in 0..<100 {
+            if let port = listener.port?.rawValue, port > 0 { return port }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return nil
+    }
+
+    func stop() { listener?.cancel() }
+
+    private func receive(_ connection: NWConnection, _ soFar: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, _ in
+            guard let self, let data else { return }
+            let all = soFar + data
+            let text = String(decoding: all, as: UTF8.self)
+            // Wait for the whole request: the headers, then as many bytes as they announce.
+            guard let head = text.range(of: "\r\n\r\n"),
+                  let length = text[..<head.lowerBound].components(separatedBy: "\r\n")
+                    .first(where: { $0.lowercased().hasPrefix("content-length:") })
+                    .flatMap({ Int($0.dropFirst(15).trimmingCharacters(in: .whitespaces)) }),
+                  text[head.upperBound...].utf8.count >= length else {
+                if !done { self.receive(connection, all) }
+                return
+            }
+            self.received.append(text)
+            let headers = text[..<head.lowerBound].lowercased()
+            let claude = text.hasPrefix("POST /v1/messages")
+            var status = "200 OK", type = "text/event-stream", body: String
+            if headers.contains("x-api-key: bad") || headers.contains("bearer bad") {
+                status = "401 Unauthorized"; type = "application/json"
+                body = #"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#
+            } else if headers.contains("x-api-key: decline") {
+                body = """
+                event: content_block_delta
+                data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Half an"}}
+
+                event: message_delta
+                data: {"type":"message_delta","delta":{"stop_reason":"refusal"},"usage":{"output_tokens":2}}
+
+                event: message_stop
+                data: {"type":"message_stop"}
+
+
+                """
+            } else if claude {
+                body = """
+                event: message_start
+                data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[]}}
+
+                event: content_block_start
+                data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}
+
+                event: content_block_delta
+                data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Not for the screen."}}
+
+                event: content_block_start
+                data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}
+
+                event: content_block_delta
+                data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Paris is "}}
+
+                event: content_block_delta
+                data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"the capital."}}
+
+                event: message_delta
+                data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":12}}
+
+                event: message_stop
+                data: {"type":"message_stop"}
+
+
+                """
+            } else {
+                body = """
+                data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}
+
+                data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Paris is "}}]}
+
+                data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"the capital."}}]}
+
+                data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+                data: [DONE]
+
+
+                """
+            }
+            let reply = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nConnection: close\r\n\r\n" + body
+            connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in connection.cancel() })
+        }
     }
 }
 

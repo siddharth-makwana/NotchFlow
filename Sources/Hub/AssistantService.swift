@@ -3,8 +3,9 @@ import ScreenCaptureKit
 import Speech
 
 /// AI NotchFlow: listens to what the Mac is playing and to your microphone, writes it down with on-device speech
-/// recognition and asks a model running in Ollama on this Mac. Nothing is recorded or saved,
-/// and nothing leaves the computer. Off until switched on, every time.
+/// recognition and asks a model for an answer. By default that is a model running in Ollama on this Mac, and
+/// nothing leaves the computer; with a cloud model chosen in settings, the words heard are sent to it, never the
+/// sound. Nothing is recorded or saved. Off until switched on, every time.
 final class AssistantService: NSObject, ObservableObject, SCStreamOutput, SCStreamDelegate {
     @Published private(set) var listening = false
     @Published private(set) var starting = false
@@ -13,6 +14,12 @@ final class AssistantService: NSObject, ObservableObject, SCStreamOutput, SCStre
     @Published private(set) var thinking = false
     @Published private(set) var problem: String?
     @Published private(set) var model: String?
+    /// The chat models installed in Ollama, for the menu. Empty while Ollama is not running.
+    @Published private(set) var localModels: [String] = []
+    /// Where answers come from in this session.
+    private var backend = AssistantBackend()
+    /// Read from the Keychain once per launch: every read can put a password prompt on screen.
+    private var keys: [AssistantProvider: String] = [:]
     /// True when macOS still needs to be told to allow audio capture.
     @Published private(set) var needsPermission = false
     /// Whether the last words heard were yours.
@@ -48,10 +55,11 @@ final class AssistantService: NSObject, ObservableObject, SCStreamOutput, SCStre
 
     // MARK: Switching on and off
 
-    @MainActor func start(language: String) {
+    @MainActor func start(language: String, backend: AssistantBackend = AssistantBackend()) {
         // The self-test runs from a shell, where macOS would kill it for asking.
         guard !listening, !starting, !CommandLine.arguments.contains("--selftest") else { return }
         self.language = language
+        self.backend = backend
         problem = nil
         needsPermission = false
         guard CGPreflightScreenCaptureAccess() else {
@@ -126,7 +134,7 @@ final class AssistantService: NSObject, ObservableObject, SCStreamOutput, SCStre
         problem = text
     }
 
-    /// Speech recognition and the local model must both be ready.
+    /// Speech recognition and the model must both be ready.
     @MainActor private func prepare(language: String) async throws {
         let status = await withCheckedContinuation { done in SFSpeechRecognizer.requestAuthorization { done.resume(returning: $0) } }
         guard status == .authorized else {
@@ -137,11 +145,60 @@ final class AssistantService: NSObject, ObservableObject, SCStreamOutput, SCStre
             throw DocumentIO.Failure("On-device speech is not installed for \(language). Add it under Keyboard → Dictation.")
         }
         transcriber.start(recognizer)
-        model = try await Self.readyModel()
+        model = backend.provider == .local ? try await Self.readyModel(preferred: backend.model) : try cloudModel()
+        refreshModels()
+    }
+
+    /// A new choice of model takes over without ending a session that is running.
+    @MainActor func change(to backend: AssistantBackend) {
+        guard backend != self.backend, listening || starting else { return }
+        guard listening else { return stop() }
+        reply?.cancel()
+        thinking = false
+        self.backend = backend
+        let current = session
+        Task { @MainActor in
+            do {
+                let name = backend.provider == .local ? try await Self.readyModel(preferred: backend.model) : try cloudModel()
+                if current == session, backend == self.backend { model = name; problem = nil }
+            } catch {
+                if current == session, backend == self.backend { fail(error.localizedDescription) }
+            }
+        }
+    }
+
+    /// Asks Ollama, if it is running, which models it has.
+    @MainActor func refreshModels() {
+        Task { @MainActor in
+            if let names = await Self.installedModels() { localModels = names.filter { !$0.lowercased().contains("embed") } }
+        }
+    }
+
+    /// A cloud model needs a model name, a usable address and a key before anything is listened to.
+    @MainActor private func cloudModel() throws -> String {
+        guard !backend.model.isEmpty else { throw DocumentIO.Failure("Enter a model name for \(backend.provider.title) in Dashboard Settings.") }
+        guard CloudChat.endpoint(backend) != nil else {
+            throw DocumentIO.Failure("The address in Dashboard Settings must start with https://.")
+        }
+        if keys[backend.provider] == nil {
+            guard let key = Keychain.password(account: backend.provider.rawValue, service: Keychain.assistant) else {
+                throw DocumentIO.Failure("Add an API key for \(backend.provider.title) in Dashboard Settings.")
+            }
+            keys[backend.provider] = key
+            // Saving it again makes this build the item's owner, so the next launch is not asked.
+            _ = Keychain.save(key, account: backend.provider.rawValue, service: Keychain.assistant)
+        }
+        return backend.model
+    }
+
+    /// Called when a key is saved or forgotten in settings.
+    @MainActor func keyChanged(for provider: AssistantProvider, to key: String?) {
+        keys[provider] = key
+        if backend.provider == provider { stop() }
     }
 
     /// Starts Ollama if it is installed but not running, and returns the model to use.
-    static func readyModel() async throws -> String {
+    static func readyModel(preferred: String = "") async throws -> String {
         var names = await installedModels()
         if names == nil, let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.electron.ollama") {
             let configuration = NSWorkspace.OpenConfiguration()
@@ -153,7 +210,7 @@ final class AssistantService: NSObject, ObservableObject, SCStreamOutput, SCStre
             }
         }
         guard let names else { throw DocumentIO.Failure("Ollama is not running. Open the Ollama app and try again.") }
-        guard let model = AssistantText.pickModel(names) else {
+        guard let model = AssistantText.pickModel(names, preferred: preferred) else {
             throw DocumentIO.Failure("Ollama has no model yet. In Terminal run: ollama pull llama3.2")
         }
         return model
@@ -168,8 +225,14 @@ final class AssistantService: NSObject, ObservableObject, SCStreamOutput, SCStre
         return models.compactMap { $0["name"] as? String }
     }
 
-    /// Lets the self-test ask a question without starting audio capture.
-    @MainActor func useModelForTesting(_ name: String?) { model = name }
+    /// Lets the self-test ask a question without starting audio capture or touching the Keychain.
+    @MainActor func useForTesting(_ backend: AssistantBackend, key: String? = nil) {
+        self.backend = backend
+        keys[backend.provider] = key
+        model = backend.model.isEmpty ? nil : backend.model
+        answer = ""
+        problem = nil
+    }
 
     // MARK: Your microphone
 
@@ -230,7 +293,7 @@ final class AssistantService: NSObject, ObservableObject, SCStreamOutput, SCStre
         }
     }
 
-    // MARK: The local model
+    // MARK: The model
 
     @MainActor func ask(_ question: String, fromMe: Bool = false) {
         guard let model else { return }
@@ -242,33 +305,69 @@ final class AssistantService: NSObject, ObservableObject, SCStreamOutput, SCStre
         context = []
         let line = said + (fromMe ? "I am asking you: " : "They said: ") + question
         let past = history.suffix(3)
+        let backend = backend
+        let before = answer
         reply = Task { @MainActor in
             var draft = ""
             do {
-                var messages = [["role": "system", "content": """
+                let system = """
                 You write the words the user says next in a live conversation. Lines start with who spoke. \
                 When they ask the user something, give the user's answer to it, in the first person, ready to read \
                 aloud. When the user is asking you, answer them directly. At most three short sentences of plain \
                 text. No preamble such as "You could say", and do not answer a question with a question. \
                 Never invent names, employers or numbers about the user. \(fromMe ? "The user is asking you now: always answer." : "If nothing needs a reply, answer exactly SKIP.")
-                """]]
+                """
+                var turns: [[String: String]] = []
                 for (asked, said) in past {
-                    messages.append(["role": "user", "content": asked])
-                    messages.append(["role": "assistant", "content": said])
+                    turns.append(["role": "user", "content": asked])
+                    turns.append(["role": "assistant", "content": said])
                 }
-                messages.append(["role": "user", "content": line])
-                var request = URLRequest(url: Self.server.appendingPathComponent("api/chat"))
-                request.httpMethod = "POST"
-                request.timeoutInterval = 60
-                request.httpBody = try JSONSerialization.data(withJSONObject: ["model": model, "messages": messages, "stream": true])
+                turns.append(["role": "user", "content": line])
+                let cloud = backend.provider != .local
+                var request: URLRequest
+                if cloud {
+                    guard let made = CloudChat.request(backend, key: keys[backend.provider] ?? "", system: system, turns: turns) else {
+                        throw DocumentIO.Failure("The address in Dashboard Settings must start with https://.")
+                    }
+                    request = made
+                } else {
+                    request = URLRequest(url: Self.server.appendingPathComponent("api/chat"))
+                    request.httpMethod = "POST"
+                    request.timeoutInterval = 60
+                    request.httpBody = try JSONSerialization.data(withJSONObject: [
+                        "model": model, "messages": [["role": "system", "content": system]] + turns, "stream": true])
+                }
                 let (bytes, response) = try await URLSession.shared.bytes(for: request)
-                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw DocumentIO.Failure("The model did not answer.") }
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard status == 200 else {
+                    guard cloud else { throw DocumentIO.Failure("The model did not answer.") }
+                    // The provider says what was wrong in a short body.
+                    var body = Data()
+                    for try await byte in bytes where body.count < 8192 { body.append(byte) }
+                    throw DocumentIO.Failure(CloudChat.problem(status: status, body: body))
+                }
                 for try await line in bytes.lines {
                     try Task.checkCancellation()
-                    guard let token = AssistantText.token(fromLine: line) else { continue }
-                    draft += token.text
+                    var done = false
+                    if cloud {
+                        switch CloudChat.event(fromLine: line, from: backend.provider) {
+                        case .text(let text): draft += text
+                        case .done: done = true
+                        case .declined:
+                            // Words already shown are not an answer the model stands by.
+                            answer = before
+                            throw DocumentIO.Failure("The model declined to answer that.")
+                        case .failed(let message): throw DocumentIO.Failure(message)
+                        case nil: continue
+                        }
+                    } else if let token = AssistantText.token(fromLine: line) {
+                        draft += token.text
+                        done = token.done
+                    } else {
+                        continue
+                    }
                     if let text = AssistantText.display(draft) { answer = text }
-                    if token.done { break }
+                    if done { break }
                 }
                 if let text = AssistantText.display(draft) { history.append((line, text)) }
                 problem = nil

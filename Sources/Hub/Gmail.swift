@@ -134,31 +134,32 @@ private final class Once: @unchecked Sendable {
     }
 }
 
-/// The app password lives in the Keychain, never in a settings file.
+/// Passwords and API keys live in the Keychain, never in a settings file.
 enum Keychain {
-    private static let service = "app.notchflow.gmail"
+    static let mail = "app.notchflow.gmail"
+    static let assistant = "app.notchflow.assistant"
 
-    private static func query(_ account: String) -> [String: Any] {
+    private static func query(_ account: String, _ service: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
          kSecAttrAccount as String: account]
     }
 
-    static func save(_ password: String, account: String) -> Bool {
-        SecItemDelete(query(account) as CFDictionary)
-        var item = query(account)
+    static func save(_ password: String, account: String, service: String = mail) -> Bool {
+        SecItemDelete(query(account, service) as CFDictionary)
+        var item = query(account, service)
         item[kSecValueData as String] = Data(password.utf8)
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
 
-    static func password(account: String) -> String? {
-        var item = query(account)
+    static func password(account: String, service: String = mail) -> String? {
+        var item = query(account, service)
         item[kSecReturnData as String] = true
         var result: AnyObject?
         guard SecItemCopyMatching(item as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
         return String(data: data, encoding: .utf8)
     }
 
-    static func delete(account: String) { SecItemDelete(query(account) as CFDictionary) }
+    static func delete(account: String, service: String = mail) { SecItemDelete(query(account, service) as CFDictionary) }
 }
 
 final class MailService: ObservableObject {

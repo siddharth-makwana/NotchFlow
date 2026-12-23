@@ -84,7 +84,7 @@ struct HubView: View {
                     case .shelf: ShelfTab(model: model, controller: controller)
                     case .drop: DropTab(model: model)
                     case .widgets: WidgetsTab(model: model)
-                    case .assistant: AssistantTab(assistant: model.assistant) { model.assistant.start(language: model.speechLanguage) }
+                    case .assistant: AssistantTab(model: model, assistant: model.assistant)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

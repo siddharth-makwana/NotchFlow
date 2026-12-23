@@ -9,6 +9,8 @@ struct HubSettingsView: View {
     @State private var password = ""
     @State private var linkProblem: String?
     @State private var mailNote: String?
+    @State private var apiKey = ""
+    @State private var keyNote: String?
     @State private var claudeNote: String?
     @State private var confirmClaude = false
     @State private var atLogin = SMAppService.mainApp.status == .enabled
@@ -39,6 +41,38 @@ struct HubSettingsView: View {
                 Text("The teleprompter is separate. While it is on screen, the dashboard steps aside.")
                     .foregroundStyle(.secondary)
             }
+            SwiftUI.Section("AI NotchFlow") {
+                Picker("Answers come from", selection: $model.settings.assistantProvider) {
+                    ForEach(AssistantProvider.allCases) { Text($0.title).tag($0) }
+                }
+                let provider = model.settings.assistantProvider
+                if provider == .local {
+                    Text("A model in Ollama on this Mac. Nothing leaves the computer. Choose which model from the menu on the AI NotchFlow screen.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    if provider == .claude {
+                        TextField("Model", text: $model.settings.claudeModel)
+                    } else {
+                        TextField("Address", text: $model.settings.otherAddress, prompt: Text(CloudChat.defaultOtherAddress))
+                        TextField("Model", text: $model.settings.otherModel, prompt: Text("The model's name at that provider"))
+                    }
+                    if model.settings.assistantKeys.contains(provider) {
+                        LabeledContent("API key", value: "Saved in the Keychain")
+                        Button("Forget key") { forgetKey(provider) }
+                    } else {
+                        SecureField("API key", text: $apiKey).onSubmit { saveKey(provider) }
+                        Button("Save key") { saveKey(provider) }
+                            .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    if provider == .claude {
+                        Link("Create a Claude API key", destination: URL(string: "https://platform.claude.com/settings/keys")!)
+                    }
+                    if let keyNote { Text(keyNote).foregroundStyle(.orange) }
+                    Text("Once a key is saved, this model also appears in the menu on the AI NotchFlow screen. Speech is still written down on this Mac and no sound is sent. The words heard, yours and other people's, go to this provider for each answer, under its terms, and its use is charged to your key. The key is stored in the Keychain.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .onChange(of: model.settings.assistantProvider) { apiKey = ""; keyNote = nil }
             SwiftUI.Section("Website shortcuts") {
                 ForEach(model.settings.links) { link in
                     HStack {
@@ -110,6 +144,25 @@ struct HubSettingsView: View {
         guard let i = model.settings.links.firstIndex(of: link) else { return }
         let j = i + step
         if model.settings.links.indices.contains(j) { model.settings.links.swapAt(i, j) }
+    }
+
+    private func saveKey(_ provider: AssistantProvider) {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        guard Keychain.save(key, account: provider.rawValue, service: Keychain.assistant) else {
+            keyNote = "The key could not be saved to the Keychain."
+            return
+        }
+        apiKey = ""
+        keyNote = nil
+        model.settings.assistantKeys.append(provider)
+        Task { @MainActor in model.assistant.keyChanged(for: provider, to: key) }
+    }
+
+    private func forgetKey(_ provider: AssistantProvider) {
+        Keychain.delete(account: provider.rawValue, service: Keychain.assistant)
+        model.settings.assistantKeys.removeAll { $0 == provider }
+        Task { @MainActor in model.assistant.keyChanged(for: provider, to: nil) }
     }
 
     private func connectMail() {
